@@ -1,4 +1,4 @@
-# Wyrmscan v0.1
+# Wyrmscan v0.2
 
 [🇺🇿 O'zbek](#ozbekcha) | [🇬🇧 English](#english) | [🇷🇺 Русский](#russian)
 
@@ -12,7 +12,13 @@ Wyrmscan — AI-powered avtomatik pentesting agent. Claude AI yordamida web sayt
 ### Imkoniyatlari
 - 🔍 Avtomatik port skanerlash (nmap)
 - 🌐 Web zaifliklarni aniqlash (nikto)
-- 🔒 SSL/TLS konfiguratsiyasini tekshirish (sslscan)
+- 🔒 SSL/TLS konfiguratsiyasini tekshirish (sslscan, testssl.sh)
+- 💉 SQL injection test (sqlmap)
+- 📁 Yashirin kataloglarni topish (dirb, gobuster)
+- 🔎 CMS/texnologiya aniqlash (whatweb)
+- 🔧 WordPress skanerлash (wpscan)
+- 🌍 Subdomain enumeration (sublist3r)
+- 🛡️ WAF aniqlash (wafw00f)
 - 🛡️ Whitelist (faqat ruxsat etilgan saytlarni skanerlash)
 - 📋 Audit log (barcha harakatlar yozib boriladi)
 - 💬 O'zbek tilida interaktiv chat
@@ -53,7 +59,13 @@ Wyrmscan — AI-powered automated pentesting agent. Uses Claude AI to scan websi
 ### Features
 - 🔍 Automated port scanning (nmap)
 - 🌐 Web vulnerability detection (nikto)
-- 🔒 SSL/TLS configuration check (sslscan)
+- 🔒 SSL/TLS configuration check (sslscan, testssl.sh)
+- 💉 SQL injection testing (sqlmap)
+- 📁 Hidden directory discovery (dirb, gobuster)
+- 🔎 CMS/tech stack fingerprinting (whatweb)
+- 🔧 WordPress scanning (wpscan)
+- 🌍 Subdomain enumeration (sublist3r)
+- 🛡️ WAF detection (wafw00f)
 - 🛡️ Whitelist (scan only authorized targets)
 - 📋 Audit log (all actions recorded)
 - 💬 Interactive chat in Uzbek
@@ -94,7 +106,13 @@ Wyrmscan — AI-powered автоматический pentesting агент. Ис
 ### Возможности
 - 🔍 Автоматическое сканирование портов (nmap)
 - 🌐 Обнаружение веб-уязвимостей (nikto)
-- 🔒 Проверка SSL/TLS конфигурации (sslscan)
+- 🔒 Проверка SSL/TLS конфигурации (sslscan, testssl.sh)
+- 💉 Тестирование SQL injection (sqlmap)
+- 📁 Поиск скрытых директорий (dirb, gobuster)
+- 🔎 Определение CMS/технологий (whatweb)
+- 🔧 Сканирование WordPress (wpscan)
+- 🌍 Перечисление поддоменов (sublist3r)
+- 🛡️ Обнаружение WAF (wafw00f)
 - 🛡️ Whitelist (сканирование только разрешенных целей)
 - 📋 Audit log (все действия записываются)
 - 💬 Интерактивный чат на узбекском языке
