@@ -19,7 +19,7 @@ Wyrmscan — AI-powered avtomatik pentesting agent. Claude AI yordamida web sayt
 
 ### O'rnatish
 ```bash
-git clone https://github.com/[username]/wyrmscan.git
+git clone https://github.com/sevinchbek101/wyrmscan.git
 cd wyrmscan
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
@@ -60,7 +60,7 @@ Wyrmscan — AI-powered automated pentesting agent. Uses Claude AI to scan websi
 
 ### Installation
 ```bash
-git clone https://github.com/[username]/wyrmscan.git
+git clone https://github.com/sevinchbek101/wyrmscan.git
 cd wyrmscan
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
@@ -101,7 +101,7 @@ Wyrmscan — AI-powered автоматический pentesting агент. Ис
 
 ### Установка
 ```bash
-git clone https://github.com/[username]/wyrmscan.git
+git clone https://github.com/sevinchbek101/wyrmscan.git
 cd wyrmscan
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
