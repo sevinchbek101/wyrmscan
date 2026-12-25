@@ -78,8 +78,12 @@ def is_target_allowed(target: str) -> bool:
 # ============================================================
 def redact_secrets(text: str) -> str:
     """Redact API keys, tokens, passwords from log entries."""
+    # Common secret patterns
     text = re.sub(r'(bearer|token|api[_-]?key|password|passwd|pwd)\s*[:=]\s*[^\s]+', r'\1=***REDACTED***', text, flags=re.IGNORECASE)
-    text = re.sub(r'[a-zA-Z0-9_-]{32,}', '***REDACTED***', text)  # Long hex-like strings
+    # Known key formats: OpenAI, GitHub PAT, AWS, GCP
+    text = re.sub(r'\b(sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16}|ya29\.[a-zA-Z0-9_-]{20,})\b', '***REDACTED***', text)
+    # Generic long base64-like strings (20+ chars)
+    text = re.sub(r'[a-zA-Z0-9_+/=-]{20,}', '***REDACTED***', text)
     return text
 
 
@@ -88,14 +92,15 @@ def audit_log(entry: Dict[str, Any]) -> None:
     if "prompt" in entry:
         entry["prompt"] = redact_secrets(entry["prompt"])
     if "output_preview" in entry:
-        entry["output_preview"] = redact_secrets(entry["output_preview"][:200])
+        # Redact BEFORE truncation
+        entry["output_preview"] = redact_secrets(entry["output_preview"])[:200]
+
+    # Ensure file exists with restrictive permissions before first write
+    if not AUDIT_LOG_FILE.exists():
+        AUDIT_LOG_FILE.touch(mode=0o600)
 
     with AUDIT_LOG_FILE.open("a") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
-    # Set restrictive permissions on first write
-    if AUDIT_LOG_FILE.stat().st_size == len(json.dumps(entry, ensure_ascii=False)) + 1:
-        os.chmod(AUDIT_LOG_FILE, 0o600)
 
 
 # ============================================================
@@ -225,15 +230,18 @@ def execute_tool(tool_name: str, args: Dict[str, Any], registry: Dict[str, Dict[
     console.print(f"  -> [{tool_name}] {target} ustida ishga tushirilmoqda...", style="cyan")
     output = tool["run"](target)
 
+    # Redact secrets from output before logging or returning to LLM
+    redacted_output = redact_secrets(output)
+
     audit_log({
         "operator": op,
         "tool": tool_name,
         "target": target,
         "status": "executed",
-        "output_preview": output[:200]
+        "output_preview": redacted_output[:200]
     })
 
-    return output
+    return redacted_output
 
 
 # ============================================================
