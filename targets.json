@@ -1,8 +1,9 @@
 {
-    "_comment": "Faqat shartnoma\/ruxsat bilan tasdiqlangan domenlarni shu yerga qo'shing",
+    "_comment": "Faqat shartnoma/ruxsat bilan tasdiqlangan domenlarni shu yerga qo'shing",
     "allowed": [
         "example.com",
         "localhost",
-        "127.0.0.1"
+        "127.0.0.1",
+        "sevgi.alwaysdata.net"
     ]
 }

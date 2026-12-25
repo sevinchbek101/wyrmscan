@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Wyrmscan - Avtonom Kiber Xavfsizlik AI Agent - v0.1 (Python)
+Wyrmscan - Avtonom Kiber Xavfsizlik AI Agent - v0.2 (Python)
 -------------------------------------------------------------
 Ishga tushirish:  python wyrmscan.py
 (argumentsiz ishga tushadi, keyin Claude Code kabi interaktiv chat ochiladi)
@@ -168,6 +168,70 @@ def run_sslscan(target: str) -> str:
     return result.stdout or "(sslscan natija qaytarmadi)"
 
 
+def run_sqlmap(target: str) -> str:
+    result = subprocess.run(
+        ["timeout", "600", "sqlmap", "-u", f"http://{target}", "--batch", "--smart", "--risk=1", "--level=1"],
+        capture_output=True, text=True, timeout=610
+    )
+    return result.stdout or "(sqlmap natija qaytarmadi)"
+
+
+def run_dirb(target: str) -> str:
+    result = subprocess.run(
+        ["timeout", "300", "dirb", f"http://{target}", "-S", "-w"],
+        capture_output=True, text=True, timeout=310
+    )
+    return result.stdout or "(dirb natija qaytarmadi)"
+
+
+def run_gobuster(target: str) -> str:
+    result = subprocess.run(
+        ["timeout", "300", "gobuster", "dir", "-u", f"http://{target}", "-w", "/usr/share/wordlists/dirb/common.txt", "-q"],
+        capture_output=True, text=True, timeout=310
+    )
+    return result.stdout or "(gobuster natija qaytarmadi)"
+
+
+def run_whatweb(target: str) -> str:
+    result = subprocess.run(
+        ["timeout", "60", "whatweb", target, "-a", "3"],
+        capture_output=True, text=True, timeout=70
+    )
+    return result.stdout or "(whatweb natija qaytarmadi)"
+
+
+def run_wpscan(target: str) -> str:
+    result = subprocess.run(
+        ["timeout", "300", "wpscan", "--url", f"http://{target}", "--no-update", "--random-user-agent"],
+        capture_output=True, text=True, timeout=310
+    )
+    return result.stdout or "(wpscan natija qaytarmadi)"
+
+
+def run_sublist3r(target: str) -> str:
+    result = subprocess.run(
+        ["timeout", "180", "sublist3r", "-d", target, "-t", "10"],
+        capture_output=True, text=True, timeout=190
+    )
+    return result.stdout or "(sublist3r natija qaytarmadi)"
+
+
+def run_wafw00f(target: str) -> str:
+    result = subprocess.run(
+        ["timeout", "60", "wafw00f", target],
+        capture_output=True, text=True, timeout=70
+    )
+    return result.stdout or "(wafw00f natija qaytarmadi)"
+
+
+def run_testssl(target: str) -> str:
+    result = subprocess.run(
+        ["timeout", "300", "testssl.sh", "--fast", target],
+        capture_output=True, text=True, timeout=310
+    )
+    return result.stdout or "(testssl natija qaytarmadi)"
+
+
 TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
     "nmap_scan": {
         "bin": "nmap",
@@ -186,6 +250,54 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
         "package": "sslscan",
         "description": "Checks SSL/TLS configuration of a target: supported protocol versions, weak ciphers, certificate validity. Use when target serves HTTPS.",
         "run": run_sslscan
+    },
+    "sqlmap_test": {
+        "bin": "sqlmap",
+        "package": "sqlmap",
+        "description": "Tests target for SQL injection vulnerabilities using sqlmap. Use when target has parameters or forms that accept user input.",
+        "run": run_sqlmap
+    },
+    "dirb_scan": {
+        "bin": "dirb",
+        "package": "dirb",
+        "description": "Brute-forces hidden directories and files on web server using dirb. Use to discover hidden admin panels, backup files, or sensitive directories.",
+        "run": run_dirb
+    },
+    "gobuster_scan": {
+        "bin": "gobuster",
+        "package": "gobuster",
+        "description": "Fast directory/file brute-forcing tool. Alternative to dirb with better performance. Use to find hidden paths on web applications.",
+        "run": run_gobuster
+    },
+    "whatweb_fingerprint": {
+        "bin": "whatweb",
+        "package": "whatweb",
+        "description": "Identifies web technologies, CMS, frameworks, server software, and versions. Use to understand target tech stack before deeper testing.",
+        "run": run_whatweb
+    },
+    "wpscan_check": {
+        "bin": "wpscan",
+        "package": "wpscan",
+        "description": "Scans WordPress sites for known vulnerabilities, outdated plugins, weak configurations. Use only when target is confirmed to be WordPress.",
+        "run": run_wpscan
+    },
+    "sublist3r_enum": {
+        "bin": "sublist3r",
+        "package": "sublist3r",
+        "description": "Enumerates subdomains of a target domain using OSINT. Use to discover additional attack surface beyond the main domain.",
+        "run": run_sublist3r
+    },
+    "wafw00f_detect": {
+        "bin": "wafw00f",
+        "package": "wafw00f",
+        "description": "Detects Web Application Firewalls (WAF) protecting the target. Use early to understand if WAF is present and may block scans.",
+        "run": run_wafw00f
+    },
+    "testssl_check": {
+        "bin": "testssl.sh",
+        "package": "testssl.sh",
+        "description": "Comprehensive SSL/TLS testing tool. More thorough than sslscan, checks for specific vulnerabilities like POODLE, BEAST, etc. Use for deep TLS analysis.",
+        "run": run_testssl
     }
 }
 
@@ -346,7 +458,7 @@ def print_logo():
 
 
 def print_banner():
-    console.print(f"  Avtonom Kiber Xavfsizlik AI Agent — v0.1", style="bold cyan")
+    console.print(f"  Avtonom Kiber Xavfsizlik AI Agent — v0.2", style="bold cyan")
     console.print(f"  Operator: {operator}   |   Model: {MODEL}", style="dim")
     console.print("  " + "─" * 72, style="dim")
     console.print("  Masalan: \"example.com saytidagi ochiq portlarni top\"", style="yellow")
