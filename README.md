@@ -1,13 +1,13 @@
-# Wyrmscan v0.3
+# Wyrmscan v0.4
 
-[🇺🇿 O'zbek](#ozbekcha) | [🇬🇧 English](#english) | [🇷🇺 Русский](#russian)
+[🇺🇿 O'zbekcha](#ozbekcha) | [🇬🇧 English](#english) | [🇷🇺 Русский](#russian)
 
 ---
 
-## O'zbek'cha
+## O'zbekcha
 
 ### Nima?
-Wyrmscan — AI-powered avtomatik pentesting agent. Claude AI yordamida web saytlarni skanerlab, zaif tomonlarni topadi va tuzatish yo'llarini tavsiya beradi.
+Wyrmscan — AI-powered avtomatik pentesting agent. Google Gemini AI yordamida web saytlarni skanerlab, zaif tomonlarni topadi va tuzatish yo'llarini tavsiya beradi.
 
 ### Imkoniyatlari
 - 🔍 Avtomatik port skanerlash (nmap)
@@ -16,9 +16,11 @@ Wyrmscan — AI-powered avtomatik pentesting agent. Claude AI yordamida web sayt
 - 💉 SQL injection test (sqlmap)
 - 📁 Yashirin kataloglarni topish (dirb, gobuster)
 - 🔎 CMS/texnologiya aniqlash (whatweb)
-- 🔧 WordPress skanerлash (wpscan)
+- 🔧 WordPress skanerlash (wpscan)
 - 🌍 Subdomain enumeration (sublist3r)
 - 🛡️ WAF aniqlash (wafw00f)
+- 🧪 XSS va LFI tekshiruvi (web_param_check)
+- 🔢 Port qo'llab-quvvatlash: `host:port`, `http(s)://host:port`
 - 🛡️ Whitelist (faqat ruxsat etilgan saytlarni skanerlash)
 - 📋 Audit log (barcha harakatlar yozib boriladi)
 - 💬 O'zbek tilida interaktiv chat
@@ -32,10 +34,15 @@ python3 -m venv venv
 ```
 
 ### Sozlash
-`.env` faylga API kalitingizni qo'shing:
+Bepul Gemini API kalitini https://aistudio.google.com dan oling, keyin `.env` faylga yozing:
 ```
-AIHUBMIX_API_KEY=sizning_kalitingiz
+GEMINI_API_KEY=sizning_kalitingiz
 ```
+Modelni o'zgartirish kerak bo'lsa (ixtiyoriy):
+```
+GEMINI_MODEL=gemini-3.8-flash
+```
+Model nomi AI Studio'dagi mavjud modellar ro'yxatidan olinadi. **Eslatma:** bepul tarifda Google promtlarni mahsulotini yaxshilash uchun ishlatishi mumkin. Maxfiy mijoz ma'lumotlari uchun ishlatmang.
 
 ### Ishga tushirish
 ```bash
@@ -49,20 +56,20 @@ wyrmscan> targets
 wyrmscan> exit
 ```
 
-### Port Notation (v0.3)
+### Port notation (v0.3+)
 ```
-wyrmscan> localhost:8080 dagi zayifliklarni top   # host:port
-wyrmscan> http://localhost:8080 ni skanla          # http URL
+wyrmscan> localhost:8080 dagi zaifliklarni top      # host:port
+wyrmscan> http://localhost:8080 ni skanla           # http URL
 wyrmscan> https://example.com:8443 ustida tekshiruv # https URL
 ```
-Bare host bo'lsa default port 80/443 ishlatiladi. Host targets.json da ro'yxatdan o'tgan bo'lishi kerak.
+Host `targets.json` da ro'yxatdan o'tgan bo'lishi kerak. Sxema ko'rsatilsa, web vositalar o'sha protokoldan foydalanadi (`https://` → HTTPS). Vosita o'rnatilmagan bo'lsa, dastur sudo parolini faqat o'sha paytda so'raydi.
 
 ---
 
 ## English
 
 ### What?
-Wyrmscan — AI-powered automated pentesting agent. Uses Claude AI to scan websites, detect vulnerabilities, and suggest remediation steps.
+Wyrmscan — AI-powered automated pentesting agent. Uses Google Gemini AI to scan websites, detect vulnerabilities, and suggest remediation steps.
 
 ### Features
 - 🔍 Automated port scanning (nmap)
@@ -74,6 +81,8 @@ Wyrmscan — AI-powered automated pentesting agent. Uses Claude AI to scan websi
 - 🔧 WordPress scanning (wpscan)
 - 🌍 Subdomain enumeration (sublist3r)
 - 🛡️ WAF detection (wafw00f)
+- 🧪 XSS and LFI check (web_param_check)
+- 🔢 Port support: `host:port`, `http(s)://host:port`
 - 🛡️ Whitelist (scan only authorized targets)
 - 📋 Audit log (all actions recorded)
 - 💬 Interactive chat in Uzbek
@@ -87,10 +96,15 @@ python3 -m venv venv
 ```
 
 ### Configuration
-Add your API key to `.env` file:
+Get a free Gemini API key at https://aistudio.google.com and add it to `.env`:
 ```
-AIHUBMIX_API_KEY=your_api_key_here
+GEMINI_API_KEY=your_api_key_here
 ```
+Optional model override:
+```
+GEMINI_MODEL=gemini-3.8-flash
+```
+**Note:** on the free tier Google may use prompts to improve its products. Do not use it with confidential client data.
 
 ### Run
 ```bash
@@ -109,7 +123,7 @@ wyrmscan> exit
 ## Russian
 
 ### Что это?
-Wyrmscan — AI-powered автоматический pentesting агент. Использует Claude AI для сканирования сайтов, обнаружения уязвимостей и рекомендаций по исправлению.
+Wyrmscan — AI-powered автоматический pentesting агент. Использует Google Gemini AI для сканирования сайтов, обнаружения уязвимостей и рекомендаций по исправлению.
 
 ### Возможности
 - 🔍 Автоматическое сканирование портов (nmap)
@@ -121,6 +135,8 @@ Wyrmscan — AI-powered автоматический pentesting агент. Ис
 - 🔧 Сканирование WordPress (wpscan)
 - 🌍 Перечисление поддоменов (sublist3r)
 - 🛡️ Обнаружение WAF (wafw00f)
+- 🧪 Проверка XSS и LFI (web_param_check)
+- 🔢 Поддержка портов: `host:port`, `http(s)://host:port`
 - 🛡️ Whitelist (сканирование только разрешенных целей)
 - 📋 Audit log (все действия записываются)
 - 💬 Интерактивный чат на узбекском языке
@@ -134,9 +150,13 @@ python3 -m venv venv
 ```
 
 ### Настройка
-Добавьте API ключ в файл `.env`:
+Получите бесплатный ключ Gemini API на https://aistudio.google.com и добавьте в `.env`:
 ```
-AIHUBMIX_API_KEY=ваш_api_ключ
+GEMINI_API_KEY=ваш_api_ключ
+```
+Необязательно:
+```
+GEMINI_MODEL=gemini-3.8-flash
 ```
 
 ### Запуск
@@ -154,7 +174,7 @@ wyrmscan> exit
 ---
 
 ## License
-MIT
+MIT (see [LICENSE](LICENSE))
 
 ## Warning
 ⚠️ **Use only on authorized targets. Unauthorized scanning is illegal.**
