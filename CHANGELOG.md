@@ -23,6 +23,11 @@
 - Tool install methods per tool: apt, gem (wpscan), pip (sublist3r, wafw00f), git (testssl.sh)
 - Tool timeouts are handled without crashing the agent loop
 
+### Agent behavior
+- System prompt now requires both `web_param_check` and `sqlmap_test` on web targets: every form must be tested for SQL injection
+- `sqlmap_test` tool description marks it as mandatory when any form is found
+- `gobuster` finds a wordlist from several common paths instead of one hardcoded path
+
 ### Docs
 - README updated for Gemini, new tool, fixed typos
 - Added LICENSE file (MIT)
