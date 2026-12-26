@@ -164,8 +164,14 @@ def validate_target(target: str) -> Optional[str]:
     if host.startswith('-') or host.startswith('--'):
         return "XATO: Host tire bilan boshlanmasligi kerak."
 
-    if not is_target_allowed(host) and not is_target_allowed(target):
-        return f"XATO: '{target}' ruxsat etilgan targetlar ro'yxatida (targets.json) emas. Faqat shartnoma bilan tasdiqlangan saytlarni tekshiring."
+    if port is not None:
+        full_target = f"{host}:{port}"
+        if not is_target_allowed(full_target):
+            if not is_target_allowed(host):
+                return f"XATO: '{target}' ruxsat etilgan targetlar ro'yxatida (targets.json) emas. Faqat shartnoma bilan tasdiqlangan saytlarni tekshiring."
+    else:
+        if not is_target_allowed(host):
+            return f"XATO: '{target}' ruxsat etilgan targetlar ro'yxatida (targets.json) emas. Faqat shartnoma bilan tasdiqlangan saytlarni tekshiring."
     return None
 
 

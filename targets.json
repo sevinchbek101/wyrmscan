@@ -1,10 +1,9 @@
 {
-    "_comment": "Faqat shartnoma/ruxsat bilan tasdiqlangan domenlarni shu yerga qo'shing",
+    "_comment": "Faqat shartnoma/ruxsat bilan tasdiqlangan domenlarni shu yerga qo'shing. Bare host entry (masalan 'localhost') hostga ruxsat beradi va port-specific entry ('localhost:8080') faqat o'sha portni ruxsat beradi. Bare host bo'lsa istalgan port tekshirilishi mumkin — shuning uchun port-specific entry kerak bo'lsa bare hostni qo'shmang.",
     "allowed": [
         "example.com",
         "localhost",
         "127.0.0.1",
-        "localhost:8080",
         "sevgi.alwaysdata.net"
     ]
 }
