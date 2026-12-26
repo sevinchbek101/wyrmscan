@@ -42,7 +42,7 @@ Modelni o'zgartirish kerak bo'lsa (ixtiyoriy):
 ```
 GEMINI_MODEL=gemini-3.8-flash
 ```
-Model nomi AI Studio'dagi mavjud modellar ro'yxatidan olinadi. **Eslatma:** bepul tarifda Google promtlarni mahsulotini yaxshilash uchun ishlatishi mumkin. Maxfiy mijoz ma'lumotlari uchun ishlatmang.
+Standart model: `gemini-3.5-flash-lite`. Agar model band bo'lsa (503/504), dastur o'zi zaxira modelga o'tadi. Kalit nomi `.env`da `GEMINI_API_KEY` bo'lishi kerak; `Gemini_ai_api_key` kabi nomlar ham topiladi. Model nomi AI Studio'dagi mavjud modellar ro'yxatidan olinadi. **Eslatma:** bepul tarifda Google promtlarni mahsulotini yaxshilash uchun ishlatishi mumkin. Maxfiy mijoz ma'lumotlari uchun ishlatmang.
 
 ### Ishga tushirish
 ```bash
@@ -104,6 +104,8 @@ Optional model override:
 ```
 GEMINI_MODEL=gemini-3.8-flash
 ```
+Default model is `gemini-3.5-flash-lite`. If a model is busy (503/504), the program switches to a fallback model automatically.
+
 **Note:** on the free tier Google may use prompts to improve its products. Do not use it with confidential client data.
 
 ### Run

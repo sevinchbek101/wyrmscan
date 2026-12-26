@@ -40,14 +40,29 @@ from prompt_toolkit.styles import Style
 # ============================================================
 load_dotenv()
 
-API_KEY = os.getenv("GEMINI_API_KEY")
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+def load_api_key() -> str:
+    """Find the Gemini API key from the environment. Accepts common name variants."""
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        value = os.getenv(name)
+        if value:
+            return value.strip()
+    for name, value in os.environ.items():
+        low = name.lower()
+        if "gemini" in low and "key" in low and "model" not in low and value:
+            return value.strip()
+    return ""
+
+
+API_KEY = load_api_key()
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.1-flash-lite"]
 MAX_TOKENS = 4096
 MAX_LOOP_STEPS = 12
 MAX_TOOL_OUTPUT = 8000
 MAX_HISTORY_ITEMS = 40
 MAX_API_RETRIES = 3
 RETRY_BASE_DELAY = 2.0
+API_TIMEOUT_MS = 60000
 
 TARGETS_FILE = Path(__file__).parent / "targets.json"
 AUDIT_LOG_FILE = Path(__file__).parent / "audit_log.jsonl"
@@ -588,7 +603,9 @@ _gemini_client = None
 def get_client():
     global _gemini_client
     if _gemini_client is None:
-        _gemini_client = genai.Client(api_key=API_KEY)
+        _gemini_client = genai.Client(
+            api_key=API_KEY, http_options=types.HttpOptions(timeout=API_TIMEOUT_MS)
+        )
     return _gemini_client
 
 
@@ -597,7 +614,13 @@ def _is_retryable(err_text: str) -> bool:
     return any(k in low for k in ("429", "500", "502", "503", "504", "resource_exhausted", "unavailable", "deadline", "timeout", "rate limit", "overloaded"))
 
 
+def _is_model_switch_error(err_text: str) -> bool:
+    low = err_text.lower()
+    return any(k in low for k in ("404", "503", "504", "429", "not found", "unavailable", "deadline", "resource_exhausted"))
+
+
 def call_llm(contents: List[Any], tools: List[Any]) -> Optional[Any]:
+    global MODEL
     config = types.GenerateContentConfig(
         system_instruction=SYSTEM_PROMPT,
         tools=tools,
@@ -605,18 +628,29 @@ def call_llm(contents: List[Any], tools: List[Any]) -> Optional[Any]:
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
 
+    models = [MODEL] + [m for m in FALLBACK_MODELS if m != MODEL]
     last_err = ""
-    for attempt in range(1, MAX_API_RETRIES + 1):
-        try:
-            return get_client().models.generate_content(model=MODEL, contents=contents, config=config)
-        except Exception as e:
-            last_err = str(e)
-            if _is_retryable(last_err) and attempt < MAX_API_RETRIES:
-                delay = RETRY_BASE_DELAY * (2 ** (attempt - 1))
-                console.print(f"  [API band] {attempt}-urinish muvaffaqiyatsiz. {delay:.0f}s kutib qayta urinamiz...", style="yellow")
-                time.sleep(delay)
-                continue
-            break
+    for idx, model_name in enumerate(models):
+        for attempt in range(1, MAX_API_RETRIES + 1):
+            try:
+                response = get_client().models.generate_content(model=model_name, contents=contents, config=config)
+                if model_name != MODEL:
+                    MODEL = model_name
+                    console.print(f"  [MODEL] '{model_name}' modeliga o'tildi.", style="cyan")
+                return response
+            except Exception as e:
+                last_err = str(e)
+                if _is_retryable(last_err) and attempt < MAX_API_RETRIES:
+                    delay = RETRY_BASE_DELAY * (2 ** (attempt - 1))
+                    console.print(f"  [API band] {attempt}-urinish muvaffaqiyatsiz. {delay:.0f}s kutib qayta urinamiz...", style="yellow")
+                    time.sleep(delay)
+                    continue
+                break
+
+        if idx < len(models) - 1 and _is_model_switch_error(last_err):
+            console.print(f"  [OGOHLANTIRISH] '{model_name}' hozir ishlamayapti. '{models[idx + 1]}' modeliga o'tib ko'ramiz...", style="yellow")
+            continue
+        break
 
     console.print(f"[API xatosi] {last_err[:500]}", style="red")
     if "404" in last_err or "not found" in last_err.lower():
@@ -732,6 +766,7 @@ def main():
     if not API_KEY or API_KEY == "your_api_key_here":
         console.print("[bold red]XATO:[/bold red] GEMINI_API_KEY topilmadi.")
         console.print("1-usul: .env faylga kiriting: GEMINI_API_KEY=sizning_kalitingiz")
+        console.print("          (Gemini so'zi va 'key' bo'lgan boshqa nomlar ham ishlaydi, masalan Gemini_ai_api_key)")
         console.print("2-usul: export GEMINI_API_KEY=\"sizning_kalitingiz\"")
         console.print("Kalitni https://aistudio.google.com dan olasiz (bepul tarif).", style="dim")
         sys.exit(1)

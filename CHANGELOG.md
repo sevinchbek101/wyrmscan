@@ -4,7 +4,10 @@
 
 ### Changed
 - AI backend switched from Anthropic/Claude to Google Gemini (free API key from Google AI Studio)
-- New environment variables: `GEMINI_API_KEY`, optional `GEMINI_MODEL`
+- New environment variables: `GEMINI_API_KEY`, optional `GEMINI_MODEL` (default `gemini-3.5-flash-lite`)
+- Any environment variable with `gemini` and `key` in its name is accepted (e.g. `Gemini_ai_api_key`)
+- Automatic fallback model when the selected model is busy or unavailable (404/429/503/504)
+- Request timeout for API calls
 - Requirements: `anthropic` replaced by `google-genai`
 - Sudo password is now asked only when a tool must be installed (not at startup)
 
