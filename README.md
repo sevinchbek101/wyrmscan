@@ -1,4 +1,4 @@
-# Wyrmscan v0.2
+# Wyrmscan v0.3
 
 [🇺🇿 O'zbek](#ozbekcha) | [🇬🇧 English](#english) | [🇷🇺 Русский](#russian)
 
@@ -48,6 +48,14 @@ wyrmscan> example.com saytidagi zaifliklarni top
 wyrmscan> targets
 wyrmscan> exit
 ```
+
+### Port Notation (v0.3)
+```
+wyrmscan> localhost:8080 dagi zayifliklarni top   # host:port
+wyrmscan> http://localhost:8080 ni skanla          # http URL
+wyrmscan> https://example.com:8443 ustida tekshiruv # https URL
+```
+Bare host bo'lsa default port 80/443 ishlatiladi. Host targets.json da ro'yxatdan o'tgan bo'lishi kerak.
 
 ---
 

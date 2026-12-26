@@ -17,6 +17,7 @@ Nima qiladi:
 import os
 import sys
 import json
+import getpass
 import subprocess
 import shutil
 import re
@@ -133,19 +134,51 @@ def is_binary_installed(binary: str) -> bool:
     return shutil.which(binary) is not None
 
 
+SUDO_PASS = ""
+
+
+def sudo_run(args: List[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["sudo", "-S"] + args,
+        input=SUDO_PASS + "\n", capture_output=True, text=True
+    )
+
+
+def ask_sudo_password() -> None:
+    global SUDO_PASS
+    while True:
+        try:
+            pwd = getpass.getpass("  Sudo (kompyuter) parolini kiriting: ")
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n  Parol kiritilmadi. Chiqilmoqda.", style="red")
+            sys.exit(1)
+        SUDO_PASS = pwd
+        check = sudo_run(["-v"])
+        if check.returncode == 0:
+            console.print("  [OK] Sudo ruxsati olindi.\n", style="green")
+            return
+        console.print("  [XATO] Parol noto'g'ri. Qaytadan urinib ko'ring.", style="red")
+
+
 def ensure_tool_installed(binary: str, package: str) -> Dict[str, Any]:
     if is_binary_installed(binary):
         return {"ok": True, "message": f"{binary} allaqachon o'rnatilgan"}
 
-    console.print(f"  [O'RNATILMOQDA] '{binary}' topilmadi, '{package}' paketi o'rnatilmoqda (sudo parol so'rashi mumkin)...", style="yellow")
-    subprocess.run(["sudo", "apt-get", "update", "-y"], capture_output=True)
-    result = subprocess.run(["sudo", "apt-get", "install", "-y", package], capture_output=True, text=True)
+    console.print(f"\n  [MUHIM] '{binary}' topilmadi!", style="bold yellow")
+    console.print(f"  Zaifliklarni to'liq tekshirish uchun bu tool kerak.", style="yellow")
+    console.print(f"  [O'RNATILMOQDA] '{package}' o'rnatilmoqda...", style="yellow")
+    sudo_run(["apt-get", "update", "-y"])
+    install_result = sudo_run(["apt-get", "install", "-y", package])
 
     if is_binary_installed(binary):
-        console.print(f"  [OK] '{binary}' muvaffaqiyatli o'rnatildi.", style="green")
+        console.print(f"  [OK] '{binary}' muvaffaqiyatli o'rnatildi.\n", style="green")
         return {"ok": True, "message": f"{binary} yangi o'rnatildi"}
 
-    return {"ok": False, "message": f"'{binary}' o'rnatilmadi. Xato: {result.stderr}"}
+    console.print(f"\n  [XATO] '{binary}' o'rnatilmadi!", style="bold red")
+    console.print(f"  Xato: {install_result.stderr[:200]}", style="red")
+    console.print(f"\n  Tool o'rnatilmaguncha davom etib bo'lmaydi.", style="bold red")
+    console.print(f"  Qo'lda o'rnatib, qaytadan urinib ko'ring.\n", style="yellow")
+    sys.exit(1)
 
 
 # ============================================================
@@ -382,10 +415,8 @@ def execute_tool(tool_name: str, args: Dict[str, Any], registry: Dict[str, Dict[
 
     host, port = parse_target(target)
 
-    install_result = ensure_tool_installed(tool["bin"], tool["package"])
-    if not install_result["ok"]:
-        audit_log({"operator": op, "tool": tool_name, "target": target, "status": "install_failed", "reason": install_result["message"]})
-        return "XATO: " + install_result["message"]
+    # Tool o'rnatilishi kerak - aks holda sys.exit(1) qiladi
+    ensure_tool_installed(tool["bin"], tool["package"])
 
     console.print(f"  -> [{tool_name}] {target} ustida ishga tushirilmoqda...", style="cyan")
     output = tool["run"](host, port)
@@ -528,6 +559,7 @@ def main():
 
     print_logo()
     print_banner()
+    ask_sudo_password()
     load_allowed_targets()
 
     tool_defs = build_claude_tool_defs(TOOL_REGISTRY)
