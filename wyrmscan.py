@@ -172,23 +172,28 @@ def validate_target(target: str) -> Optional[str]:
 # ============================================================
 # 5. VOSITALAR REESTRI
 # ============================================================
-def run_nmap(target: str) -> str:
-    result = subprocess.run(
-        ["timeout", "300", "nmap", "-sV", "-T4", "--top-ports", "100", target],
-        capture_output=True, text=True, timeout=310
-    )
+def run_nmap(host: str, port: Optional[int] = None) -> str:
+    cmd = ["timeout", "300", "nmap", "-sV", "-T4"]
+    if port:
+        cmd.extend(["-p", str(port)])
+    else:
+        cmd.extend(["--top-ports", "100"])
+    cmd.append(host)
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=310)
     return result.stdout or "(nmap natija qaytarmadi)"
 
 
-def run_nikto(target: str) -> str:
+def run_nikto(host: str, port: Optional[int] = None) -> str:
+    url = f"http://{host}:{port}" if port and port != 80 else f"http://{host}"
     result = subprocess.run(
-        ["timeout", "300", "nikto", "-h", target, "-Tuning", "1,2,3,5,9"],
+        ["timeout", "300", "nikto", "-h", url, "-Tuning", "1,2,3,5,9"],
         capture_output=True, text=True, timeout=310
     )
     return result.stdout or "(nikto natija qaytarmadi)"
 
 
-def run_sslscan(target: str) -> str:
+def run_sslscan(host: str, port: Optional[int] = None) -> str:
+    target = f"{host}:{port}" if port else host
     result = subprocess.run(
         ["timeout", "180", "sslscan", target],
         capture_output=True, text=True, timeout=190
@@ -196,63 +201,70 @@ def run_sslscan(target: str) -> str:
     return result.stdout or "(sslscan natija qaytarmadi)"
 
 
-def run_sqlmap(target: str) -> str:
+def run_sqlmap(host: str, port: Optional[int] = None) -> str:
+    url = f"http://{host}:{port}" if port and port != 80 else f"http://{host}"
     result = subprocess.run(
-        ["timeout", "600", "sqlmap", "-u", f"http://{target}", "--batch", "--smart", "--risk=1", "--level=1"],
+        ["timeout", "600", "sqlmap", "-u", url, "--batch", "--smart", "--risk=1", "--level=1"],
         capture_output=True, text=True, timeout=610
     )
     return result.stdout or "(sqlmap natija qaytarmadi)"
 
 
-def run_dirb(target: str) -> str:
+def run_dirb(host: str, port: Optional[int] = None) -> str:
+    url = f"http://{host}:{port}" if port and port != 80 else f"http://{host}"
     result = subprocess.run(
-        ["timeout", "300", "dirb", f"http://{target}", "-S", "-w"],
+        ["timeout", "300", "dirb", url, "-S", "-w"],
         capture_output=True, text=True, timeout=310
     )
     return result.stdout or "(dirb natija qaytarmadi)"
 
 
-def run_gobuster(target: str) -> str:
+def run_gobuster(host: str, port: Optional[int] = None) -> str:
+    url = f"http://{host}:{port}" if port and port != 80 else f"http://{host}"
     result = subprocess.run(
-        ["timeout", "300", "gobuster", "dir", "-u", f"http://{target}", "-w", "/usr/share/wordlists/dirb/common.txt", "-q"],
+        ["timeout", "300", "gobuster", "dir", "-u", url, "-w", "/usr/share/wordlists/dirb/common.txt", "-q"],
         capture_output=True, text=True, timeout=310
     )
     return result.stdout or "(gobuster natija qaytarmadi)"
 
 
-def run_whatweb(target: str) -> str:
+def run_whatweb(host: str, port: Optional[int] = None) -> str:
+    url = f"{host}:{port}" if port else host
     result = subprocess.run(
-        ["timeout", "60", "whatweb", target, "-a", "3"],
+        ["timeout", "60", "whatweb", url, "-a", "3"],
         capture_output=True, text=True, timeout=70
     )
     return result.stdout or "(whatweb natija qaytarmadi)"
 
 
-def run_wpscan(target: str) -> str:
+def run_wpscan(host: str, port: Optional[int] = None) -> str:
+    url = f"http://{host}:{port}" if port and port != 80 else f"http://{host}"
     result = subprocess.run(
-        ["timeout", "300", "wpscan", "--url", f"http://{target}", "--no-update", "--random-user-agent"],
+        ["timeout", "300", "wpscan", "--url", url, "--no-update", "--random-user-agent"],
         capture_output=True, text=True, timeout=310
     )
     return result.stdout or "(wpscan natija qaytarmadi)"
 
 
-def run_sublist3r(target: str) -> str:
+def run_sublist3r(host: str, port: Optional[int] = None) -> str:
     result = subprocess.run(
-        ["timeout", "180", "sublist3r", "-d", target, "-t", "10"],
+        ["timeout", "180", "sublist3r", "-d", host, "-t", "10"],
         capture_output=True, text=True, timeout=190
     )
     return result.stdout or "(sublist3r natija qaytarmadi)"
 
 
-def run_wafw00f(target: str) -> str:
+def run_wafw00f(host: str, port: Optional[int] = None) -> str:
+    url = f"http://{host}:{port}" if port and port != 80 else f"http://{host}"
     result = subprocess.run(
-        ["timeout", "60", "wafw00f", target],
+        ["timeout", "60", "wafw00f", url],
         capture_output=True, text=True, timeout=70
     )
     return result.stdout or "(wafw00f natija qaytarmadi)"
 
 
-def run_testssl(target: str) -> str:
+def run_testssl(host: str, port: Optional[int] = None) -> str:
+    target = f"{host}:{port}" if port else host
     result = subprocess.run(
         ["timeout", "300", "testssl.sh", "--fast", target],
         capture_output=True, text=True, timeout=310
@@ -362,13 +374,15 @@ def execute_tool(tool_name: str, args: Dict[str, Any], registry: Dict[str, Dict[
         audit_log({"operator": op, "tool": tool_name, "target": target, "status": "rejected", "reason": validation_error})
         return validation_error
 
+    host, port = parse_target(target)
+
     install_result = ensure_tool_installed(tool["bin"], tool["package"])
     if not install_result["ok"]:
         audit_log({"operator": op, "tool": tool_name, "target": target, "status": "install_failed", "reason": install_result["message"]})
         return "XATO: " + install_result["message"]
 
     console.print(f"  -> [{tool_name}] {target} ustida ishga tushirilmoqda...", style="cyan")
-    output = tool["run"](target)
+    output = tool["run"](host, port)
 
     # Redact secrets from output before logging or returning to LLM
     redacted_output = redact_secrets(output)
@@ -377,6 +391,8 @@ def execute_tool(tool_name: str, args: Dict[str, Any], registry: Dict[str, Dict[
         "operator": op,
         "tool": tool_name,
         "target": target,
+        "host": host,
+        "port": port,
         "status": "executed",
         "output_preview": redacted_output[:200]
     })
