@@ -3,3 +3,4 @@ audit_log.jsonl
 venv/
 __pycache__/
 *.pyc
+testlab/results.json
