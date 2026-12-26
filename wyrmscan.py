@@ -243,7 +243,7 @@ def run_sslscan(host: str, port: Optional[int] = None) -> str:
 def run_sqlmap(host: str, port: Optional[int] = None) -> str:
     url = f"http://{host}:{port}" if port and port != 80 else f"http://{host}"
     result = subprocess.run(
-        ["timeout", "600", "sqlmap", "-u", url, "--batch", "--smart", "--risk=1", "--level=1"],
+        ["timeout", "600", "sqlmap", "-u", url, "--forms", "--crawl=2", "--batch", "--smart", "--risk=1", "--level=1"],
         capture_output=True, text=True, timeout=610
     )
     return result.stdout or "(sqlmap natija qaytarmadi)"
@@ -311,7 +311,42 @@ def run_testssl(host: str, port: Optional[int] = None) -> str:
     return result.stdout or "(testssl natija qaytarmadi)"
 
 
+def run_web_param_check(host: str, port: Optional[int] = None) -> str:
+    from urllib.request import urlopen
+    from urllib.parse import urljoin, urlencode, urlparse, parse_qs
+    base = f"http://{host}:{port}" if port and port != 80 else f"http://{host}"
+    try:
+        html = urlopen(base, timeout=15).read().decode("utf-8", "ignore")
+    except Exception as e:
+        return f"(web parametr tekshiruvi xatosi: {e})"
+    params = set()
+    for m in re.finditer(r'href=["\']([^"\']*\?[^"\']+)', html):
+        for k in parse_qs(urlparse(urljoin(base, m.group(1))).query):
+            params.add(k)
+    for m in re.finditer(r'<input[^>]*name=["\']([^"\']+)', html):
+        params.add(m.group(1))
+    findings = []
+    for p in sorted(params):
+        marker = "xss7f3a"
+        try:
+            u = base + "?" + urlencode({p: f"<script>{marker}</script>"})
+            if f"<script>{marker}</script>" in urlopen(u, timeout=15).read().decode("utf-8", "ignore"):
+                findings.append(f"[XSS] '{p}' parametri HTMLni escape qilmaydi: {u}")
+            u = base + "?" + urlencode({p: "../../../../etc/passwd"})
+            if "root:x:0:0" in urlopen(u, timeout=15).read().decode("utf-8", "ignore"):
+                findings.append(f"[LFI] '{p}' parametri fayl o'qiydi: {u}")
+        except Exception:
+            pass
+    return "\n".join(findings) or f"(XSS/LFI topilmadi; tekshirilgan parametrlar: {sorted(params)})"
+
+
 TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
+    "web_param_check": {
+        "bin": "python3",
+        "package": "python3",
+        "description": "Checks discovered URL parameters of an HTTP target for reflected XSS and Local File Inclusion (LFI). Use after confirming a web server is running.",
+        "run": run_web_param_check
+    },
     "nmap_scan": {
         "bin": "nmap",
         "package": "nmap",
@@ -434,7 +469,7 @@ def execute_tool(tool_name: str, args: Dict[str, Any], registry: Dict[str, Dict[
         "output_preview": redacted_output[:200]
     })
 
-    return redacted_output
+    return output
 
 
 # ============================================================
