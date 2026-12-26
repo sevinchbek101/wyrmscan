@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Wyrmscan - Avtonom Kiber Xavfsizlik AI Agent - v0.2 (Python)
+Wyrmscan - Avtonom Kiber Xavfsizlik AI Agent - v0.3 (Python)
 -------------------------------------------------------------
 Ishga tushirish:  python wyrmscan.py
 (argumentsiz ishga tushadi, keyin Claude Code kabi interaktiv chat ochiladi)
@@ -502,7 +502,7 @@ def print_logo():
 
 
 def print_banner():
-    console.print(f"  Avtonom Kiber Xavfsizlik AI Agent — v0.2", style="bold cyan")
+    console.print(f"  Avtonom Kiber Xavfsizlik AI Agent — v0.3", style="bold cyan")
     console.print(f"  Operator: {operator}   |   Model: {MODEL}", style="dim")
     console.print("  " + "─" * 72, style="dim")
     console.print("  Masalan: \"example.com saytidagi ochiq portlarni top\"", style="yellow")
