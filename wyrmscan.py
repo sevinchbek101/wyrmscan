@@ -73,6 +73,29 @@ def is_target_allowed(target: str) -> bool:
     return target in _allowed_cache
 
 
+def parse_target(target: str) -> tuple:
+    """Parse target into (host, port). Returns (host, None) for bare hostname."""
+    from urllib.parse import urlparse
+
+    if "://" in target:
+        parsed = urlparse(target)
+        host = parsed.hostname or parsed.netloc.split(":")[0]
+        port = parsed.port
+        if port is None and parsed.scheme:
+            port = 443 if parsed.scheme == "https" else 80
+        return (host, port)
+
+    if ":" in target:
+        parts = target.rsplit(":", 1)
+        try:
+            port = int(parts[1])
+            return (parts[0], port)
+        except ValueError:
+            return (target, None)
+
+    return (target, None)
+
+
 # ============================================================
 # 2. AUDIT LOG
 # ============================================================
@@ -129,14 +152,19 @@ def ensure_tool_installed(binary: str, package: str) -> Dict[str, Any]:
 # 4. TARGETNI VALIDATSIYA QILISH
 # ============================================================
 def validate_target(target: str) -> Optional[str]:
-    # Anchor regex: must start with alphanumeric, max 253 chars (FQDN limit)
-    if len(target) > 253:
-        return "XATO: Target juda uzun (maksimal 253 belgi)."
-    if not re.match(r'^[a-zA-Z0-9][a-zA-Z0-9.\-]*$', target):
-        return "XATO: Noto'g'ri target formati — faqat domen yoki IP ruxsat etiladi."
-    if target.startswith('-') or target.startswith('--'):
-        return "XATO: Target tire bilan boshlanmasligi kerak."
-    if not is_target_allowed(target):
+    host, port = parse_target(target)
+
+    if port is not None and (port < 1 or port > 65535):
+        return "XATO: Port raqami 1-65535 oralig'ida bo'lishi kerak."
+
+    if len(host) > 253:
+        return "XATO: Host nomi juda uzun (maksimal 253 belgi)."
+    if not re.match(r'^[a-zA-Z0-9][a-zA-Z0-9.\-]*$', host):
+        return "XATO: Noto'g'ri host formati — faqat domen yoki IP ruxsat etiladi."
+    if host.startswith('-') or host.startswith('--'):
+        return "XATO: Host tire bilan boshlanmasligi kerak."
+
+    if not is_target_allowed(host) and not is_target_allowed(target):
         return f"XATO: '{target}' ruxsat etilgan targetlar ro'yxatida (targets.json) emas. Faqat shartnoma bilan tasdiqlangan saytlarni tekshiring."
     return None
 
