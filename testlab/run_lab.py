@@ -29,17 +29,29 @@ def wait_port(port, timeout=8.0):
     return False
 
 
+def port_in_use(port):
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
 def main():
     procs = []
     for name, script, port in SITES:
+        if port_in_use(port):
+            print(f"[BAND] localhost:{port} allaqachon ishlayapti ({name}) - o'tkazib yuborildi.")
+            continue
         p = subprocess.Popen([sys.executable, str(ROOT / script), str(port)])
         procs.append((name, port, p))
     for name, port, p in procs:
         ok = wait_port(port)
         print(f"[{'OK' if ok else 'XATO'}] {name} -> localhost:{port}")
+    if not procs:
+        print("\nBarcha portlar band. Avval eski test saytlarni to'xtating (Ctrl+C yoki pkill).")
+        return
     print("\nTest saytlar ishlayapti. To'xtatish uchun Ctrl+C.")
     try:
-        while all(p.poll() is None for _, _, p in procs):
+        while any(p.poll() is None for _, _, p in procs):
             time.sleep(1)
     except KeyboardInterrupt:
         pass
