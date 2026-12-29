@@ -324,7 +324,7 @@ def run_sslscan(host: str, port: Optional[int] = None, scheme: Optional[str] = N
 def run_sqlmap(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
     url = build_url(host, port, scheme)
     result = subprocess.run(
-        ["timeout", "600", "sqlmap", "-u", url, "--forms", "--crawl=2", "--batch", "--smart", "--risk=1", "--level=1"],
+        ["timeout", "600", "sqlmap", "-u", url, "--forms", "--crawl=2", "--batch", "--smart", "--flush-session", "--risk=1", "--level=1"],
         capture_output=True, text=True, timeout=610
     )
     return result.stdout or f"(sqlmap natija qaytarmadi: {result.stderr[:300]})"
