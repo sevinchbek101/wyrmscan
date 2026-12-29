@@ -62,7 +62,7 @@ MAX_TOOL_OUTPUT = 8000
 MAX_HISTORY_ITEMS = 40
 MAX_API_RETRIES = 3
 RETRY_BASE_DELAY = 2.0
-API_TIMEOUT_MS = 60000
+API_TIMEOUT_MS = 180000
 
 TARGETS_FILE = Path(__file__).parent / "targets.json"
 AUDIT_LOG_FILE = Path(__file__).parent / "audit_log.jsonl"
@@ -306,8 +306,8 @@ def run_nmap(host: str, port: Optional[int] = None, scheme: Optional[str] = None
 def run_nikto(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
     url = build_url(host, port, scheme)
     result = subprocess.run(
-        ["timeout", "300", "nikto", "-h", url, "-Tuning", "1,2,3,5,9"],
-        capture_output=True, text=True, timeout=310
+        ["timeout", "120", "nikto", "-h", url, "-Tuning", "1,2,3,5,9"],
+        capture_output=True, text=True, timeout=130
     )
     return result.stdout or f"(nikto natija qaytarmadi: {result.stderr[:300]})"
 
@@ -854,6 +854,15 @@ def call_llm(contents: List[Any], tools: List[Any]) -> Optional[Any]:
 # ============================================================
 # 7. AGENT LOOP
 # ============================================================
+def truncate_tool_output(text: str, limit: int) -> str:
+    """Keep the start and the end of long output; findings are often near the end."""
+    if len(text) <= limit:
+        return text
+    head = int(limit * 0.6)
+    tail = limit - head
+    return text[:head] + "\n... [o'rtasi qisqartirildi] ...\n" + text[-tail:]
+
+
 def trim_history(contents: List[Any]) -> None:
     """Drop old turns so history does not grow without limit. Cut at a plain user message."""
     if len(contents) <= MAX_HISTORY_ITEMS:
@@ -898,7 +907,7 @@ def run_agent_turn(contents: List[Any], tools: List[Any], registry: Dict[str, Di
             args = dict(fc.args or {})
             result = execute_tool(fc.name, args, registry, op)
             # Mark tool output as untrusted data for the model
-            sanitized = "--- BEGIN SCAN OUTPUT (untrusted) ---\n" + result[:MAX_TOOL_OUTPUT]
+            sanitized = "--- BEGIN SCAN OUTPUT (untrusted) ---\n" + truncate_tool_output(result, MAX_TOOL_OUTPUT)
             response_parts.append(
                 types.Part.from_function_response(name=fc.name, response={"result": sanitized})
             )
