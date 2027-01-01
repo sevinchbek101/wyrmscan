@@ -832,31 +832,52 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
                 continue
             method = "GET" if re.search(r'method=["\']?get', attrs, re.I) else "POST"
 
-            def attempt(u, pw):
+            from http.cookiejar import CookieJar
+
+            def attempt(u, pw, jar):
                 payload = urlencode({user_field: u, pass_field: pw, "login": "1"}).encode()
                 if method == "GET":
-                    return _fetch(action + ("&" if "?" in action else "?") + payload.decode())
-                return _fetch(action, data=payload)
+                    return _fetch(action + ("&" if "?" in action else "?") + payload.decode(), cookie_jar=jar)
+                return _fetch(action, data=payload, cookie_jar=jar)
 
             # Noto'g'ri parol bilan javob (baseline)
             try:
-                _, fail_body, _ = attempt("zzz_no_user", "zzz_wrong_pass")
+                _, fail_body, _ = attempt("zzz_no_user", "zzz_wrong_pass", CookieJar())
             except Exception:
                 fail_body = ""
             error_words = ("rad etildi", "noto'g'ri", "xato", "invalid", "incorrect",
-                           "failed", "login failed", "unauthorized", "kirish rad")
+                           "failed", "login failed", "unauthorized", "kirish rad",
+                           "access denied", "forbidden")
             for u, pw in creds:
+                jar = CookieJar()
                 try:
-                    _, ok_body, _ = attempt(u, pw)
+                    st, ok_body, final_url = attempt(u, pw, jar)
                 except Exception:
                     continue
-                if not ok_body or ok_body == fail_body:
+                if st != 200 or not ok_body or ok_body == fail_body:
                     continue
                 low = ok_body.lower()
                 if any(w in low for w in error_words):
                     continue
+                # Aniq kirish belgisi 1: sessiya cookie o'rnatildi
+                if len(jar) == 0:
+                    continue
+                # Aniq kirish belgisi 2: himoyalangan sahifa ochildi
+                protected_url = final_url or action
+                try:
+                    pst, pbody, _ = _fetch(protected_url, cookie_jar=jar)
+                except Exception:
+                    continue
+                if pst != 200 or not pbody or pbody == fail_body:
+                    continue
+                plow = pbody.lower()
+                if 'type="password"' in plow or "type='password'" in plow:
+                    continue
+                if any(w in plow for w in error_words):
+                    continue
                 findings.append(
-                    f"[DEFAULT CREDS] Standart parol bilan admin panelga kirish mumkin: {u}:{pw} ({panel})"
+                    f"[DEFAULT CREDS] Standart parol bilan admin panelga kirish mumkin: "
+                    f"{u}:{pw} ({panel}, sessiya va himoyalangan sahifa ochildi)"
                 )
                 break
 
