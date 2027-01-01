@@ -343,8 +343,13 @@ def run_sqlmap(host: str, port: Optional[int] = None, scheme: Optional[str] = No
     return result.stdout or f"(sqlmap natija qaytarmadi: {result.stderr[:300]})"
 
 
+def _strip_query(url: str) -> str:
+    """Remove the query string from a URL (dirb/gobuster work on paths only)."""
+    return url.split("?", 1)[0]
+
+
 def run_dirb(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
-    url = build_url(host, port, scheme, path)
+    url = _strip_query(build_url(host, port, scheme, path))
     result = subprocess.run(
         ["timeout", "300", "dirb", url, "-S", "-w"],
         capture_output=True, text=True, timeout=310
@@ -353,7 +358,7 @@ def run_dirb(host: str, port: Optional[int] = None, scheme: Optional[str] = None
 
 
 def run_gobuster(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
-    url = build_url(host, port, scheme, path)
+    url = _strip_query(build_url(host, port, scheme, path))
     wordlist_candidates = [
         "/usr/share/wordlists/dirb/common.txt",
         "/usr/share/dirb/wordlists/common.txt",
