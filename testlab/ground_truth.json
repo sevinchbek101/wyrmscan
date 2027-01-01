@@ -19,6 +19,11 @@
       ]
     },
     {
+      "name": "clean",
+      "target": "localhost:8083",
+      "expected": []
+    },
+    {
       "name": "tls",
       "target": "localhost:8443",
       "expected": [

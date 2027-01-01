@@ -23,10 +23,11 @@ def _target(name):
 
 def test_ground_truth_is_structured_without_keywords():
     for t in TRUTH["targets"]:
-        assert t["expected"]
+        assert isinstance(t["expected"], list)
         for item in t["expected"]:
             assert set(item.keys()) == {"type", "url", "param"}
             assert "keywords" not in item
+    assert any(t["expected"] for t in TRUTH["targets"])
 
 
 def test_text_report_scores_zero():

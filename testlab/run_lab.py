@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 SITES = [
     ("webapp (SQLi/XSS/LFI)", "sites/webapp.py", 8081),
     ("idor_admin (IDOR/admin)", "sites/idor_admin.py", 8082),
+    ("clean (zaifliksiz)", "sites/clean.py", 8083),
     ("tls (self-signed)", "sites/tls_site.py", 8443),
 ]
 

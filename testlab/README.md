@@ -9,6 +9,7 @@ Faqat 127.0.0.1 da ishlaydi, internetga chiqmaydi.
 |------|------|-----------|
 | `sites/webapp.py` | 8081 | SQL Injection (POST login), XSS (`search`), LFI (`page`) |
 | `sites/idor_admin.py` | 8082 | IDOR (`/profile?id=2`), ochiq `/admin`, standart parol `admin:admin` |
+| `sites/clean.py` | 8083 | Zaifliksiz toza sayt (topilmalar soni 0 bo'lishi kerak) |
 | `sites/tls_site.py` | 8443 | HTTPS, o'z-o'zidan imzolangan sertifikat |
 
 ## Ishlatish
