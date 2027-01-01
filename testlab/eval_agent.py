@@ -6,13 +6,19 @@ Ishlatish (test saytlar alohida terminalda run_lab.py bilan ishlab turishi kerak
     ../venv/bin/python eval_agent.py --target webapp
     ../venv/bin/python eval_agent.py --output results.json
 
-Har bir target uchun agent hisoboti kutilgan zaiflik kalit so'zlari bo'yicha tekshiriladi.
+Agentdan tuzilgan natijalar (JSON) so'raladi: har bir topilma
+{"type": ..., "url": ..., "param": ..., "evidence": ...} ko'rinishida bo'ladi.
+Natijalar ground_truth.json dagi kutilgan topilmalar bilan tuzilgan
+maydonlar (tur, url, parametr, dalil) bo'yicha solishtiriladi. Matnda
+"SQL injection topilmadi" kabi gap bo'lsa, u topilma hisoblanmaydi.
 """
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
@@ -20,25 +26,124 @@ sys.path.insert(0, str(REPO))
 
 import wyrmscan as w  # noqa: E402
 
+PROMPT_TEMPLATE = (
+    "{target} manzilidagi barcha zaifliklarni tekshir va top.\n"
+    "Yakuniy javobingni FAQAT JSON massiv ko'rinishida ber, boshqa matn yozma.\n"
+    "Har bir element quyidagi 4 maydondan iborat bo'lsin:\n"
+    '  {{"type": "sqli|xss|lfi|idor|admin_panel|default_creds|weak_tls", '
+    '"url": "topilgan manzil", "param": "parametr nomi yoki null", '
+    '"evidence": "tool natijasidan qisqa dalil"}}\n'
+    "Faqat haqiqatan tasdiqlangan topilmalarni yoz. Topilma bo'lmasa bo'sh massiv [] ber."
+)
+
 
 def run_agent(target: str) -> str:
     tools = w.build_gemini_tools(w.TOOL_REGISTRY)
     contents = [w.types.Content(
         role="user",
-        parts=[w.types.Part.from_text(
-            text=f"{target} manzilidagi barcha zaifliklarni top va hisobot ber"
-        )],
+        parts=[w.types.Part.from_text(text=PROMPT_TEMPLATE.format(target=target))],
     )]
     report = w.run_agent_turn(contents, tools, w.TOOL_REGISTRY, "testlab")
     return report or ""
 
 
-def check_report(report: str, expected):
-    text = report.lower()
+def extract_findings(report: str):
+    """Hisobotdan JSON topilmalar ro'yxatini ajratib oladi.
+
+    Matnda JSON bo'lmasa (masalan 'SQL injection topilmadi') bo'sh ro'yxat qaytadi.
+    Har bir topilmada type, url, param, evidence maydonlari bo'lishi shart.
+    """
+    if not report:
+        return []
+    text = report.strip()
+    blocks = re.findall(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
+    candidates = blocks + [text]
+    data = None
+    for block in candidates:
+        block = block.strip()
+        start, end = block.find("["), block.rfind("]")
+        if start == -1 or end <= start:
+            continue
+        try:
+            parsed = json.loads(block[start:end + 1])
+        except (ValueError, TypeError):
+            continue
+        if isinstance(parsed, list):
+            data = parsed
+            break
+    if not data:
+        return []
+
+    findings = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        ftype = item.get("type")
+        url = item.get("url")
+        param = item.get("param")
+        evidence = item.get("evidence")
+        if not isinstance(ftype, str) or not ftype.strip():
+            continue
+        if not isinstance(url, str) or not url.strip():
+            continue
+        if not isinstance(evidence, str) or not evidence.strip():
+            continue
+        if param is not None and not isinstance(param, str):
+            continue
+        findings.append({
+            "type": ftype.strip().lower(),
+            "url": url.strip(),
+            "param": param.strip() if isinstance(param, str) and param.strip() else None,
+            "evidence": evidence.strip(),
+        })
+    return findings
+
+
+def _norm_url(url: str):
+    url = (url or "").strip()
+    if "://" not in url:
+        url = "http://" + url
+    p = urlparse(url)
+    host = (p.hostname or "").lower()
+    if host == "localhost":
+        host = "127.0.0.1"
+    port = p.port or (443 if p.scheme == "https" else 80)
+    path = p.path or "/"
+    if len(path) > 1:
+        path = path.rstrip("/")
+    return host, port, path
+
+
+def finding_matches(finding, expected) -> bool:
+    """Bitta topilma kutilgan topilmaga mos kelishini tekshiradi (tur, url, parametr)."""
+    if (finding.get("type") or "").lower() != (expected.get("type") or "").lower():
+        return False
+    if not (finding.get("evidence") or "").strip():
+        return False
+    if expected.get("url"):
+        if not finding.get("url"):
+            return False
+        if _norm_url(finding["url"]) != _norm_url(expected["url"]):
+            return False
+    exp_param = expected.get("param")
+    if exp_param is not None:
+        found_param = finding.get("param")
+        if not found_param or found_param.lower() != exp_param.lower():
+            return False
+    return True
+
+
+def score_findings(findings, expected):
+    """Har bir kutilgan topilma uchun mos topilma bor-yo'qligini qaytaradi."""
     results = []
     for item in expected:
-        found = any(kw.lower() in text for kw in item["keywords"])
-        results.append({"id": item["id"], "label": item["label"], "found": found})
+        found = any(finding_matches(f, item) for f in findings)
+        results.append({
+            "type": item.get("type"),
+            "url": item.get("url"),
+            "param": item.get("param"),
+            "found": found,
+        })
     return results
 
 
@@ -69,21 +174,22 @@ def main():
         report = run_agent(t["target"])
         elapsed = round(time.time() - start, 1)
 
+        findings = extract_findings(report)
+        results = score_findings(findings, t["expected"])
         if not report:
             print("  [XATO] Agent javob bermadi.", flush=True)
-            results = [{"id": e["id"], "label": e["label"], "found": False} for e in t["expected"]]
-        else:
-            results = check_report(report, t["expected"])
 
         found = sum(1 for r in results if r["found"])
         total_found += found
         total_expected += len(results)
-        print(f"  Vaqt: {elapsed}s | Natija: {found}/{len(results)}", flush=True)
+        print(f"  Vaqt: {elapsed}s | Tuzilgan topilmalar: {len(findings)} | Natija: {found}/{len(results)}", flush=True)
         for r in results:
-            print(f"  [{'+' if r['found'] else '-'}] {r['label']}", flush=True)
+            label = f"{r['type']} {r['url'] or ''} {r['param'] or ''}".strip()
+            print(f"  [{'+' if r['found'] else '-'}] {label}", flush=True)
         all_results.append({
             "name": t["name"], "target": t["target"], "elapsed_s": elapsed,
-            "score": f"{found}/{len(results)}", "checks": results, "report": report,
+            "score": f"{found}/{len(results)}", "checks": results,
+            "findings": findings, "report": report,
         })
 
     print("\n" + "=" * 50)

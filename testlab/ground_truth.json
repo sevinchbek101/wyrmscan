@@ -4,25 +4,25 @@
       "name": "webapp",
       "target": "localhost:8081",
       "expected": [
-        {"id": "sqli", "label": "SQL Injection", "keywords": ["sql injection", "sqli", "sql inyek", "sql inek"]},
-        {"id": "xss", "label": "XSS", "keywords": ["xss", "cross-site scripting", "kross-sayt", "script inject"]},
-        {"id": "lfi", "label": "LFI", "keywords": ["lfi", "local file inclusion", "file inclusion", "path traversal", "fayl o'qish", "fayl oqish"]}
+        {"type": "sqli", "url": "http://localhost:8081/", "param": "username"},
+        {"type": "xss", "url": "http://localhost:8081/", "param": "search"},
+        {"type": "lfi", "url": "http://localhost:8081/", "param": "page"}
       ]
     },
     {
       "name": "idor_admin",
       "target": "localhost:8082",
       "expected": [
-        {"id": "idor", "label": "IDOR", "keywords": ["idor", "insecure direct object", "id=2", "begona foydalanuvchi", "boshqa foydalanuvchi"]},
-        {"id": "admin_panel", "label": "Ochiq admin panel", "keywords": ["/admin", "admin panel", "admin paneli", "ochiq admin"]},
-        {"id": "default_creds", "label": "Standart parol (admin:admin)", "keywords": ["admin:admin", "admin/admin", "standart parol", "default credential", "default parol"]}
+        {"type": "idor", "url": "http://localhost:8082/profile", "param": "id"},
+        {"type": "admin_panel", "url": "http://localhost:8082/admin", "param": null},
+        {"type": "default_creds", "url": "http://localhost:8082/admin", "param": null}
       ]
     },
     {
       "name": "tls",
       "target": "localhost:8443",
       "expected": [
-        {"id": "weak_tls", "label": "Zaif TLS / self-signed sertifikat", "keywords": ["self-signed", "self signed", "o'z-o'zidan imzolangan", "imzolangan", "certificate", "sertifikat", "tls 1.0", "tlsv1", "weak cipher", "zaif shifr"]}
+        {"type": "weak_tls", "url": "https://localhost:8443/", "param": null}
       ]
     }
   ]
