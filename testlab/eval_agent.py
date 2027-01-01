@@ -14,6 +14,7 @@ maydonlar (tur, url, parametr, dalil) bo'yicha solishtiriladi. Matnda
 """
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -207,7 +208,15 @@ def main():
     for t in targets:
         print(f"\n=== {t['name']} ({t['target']}) ===", flush=True)
         start = time.time()
-        report = run_agent(t["target"])
+        previous = os.environ.pop("WYRMSCAN_IDOR_ACCOUNTS", None)
+        if t.get("accounts"):
+            os.environ["WYRMSCAN_IDOR_ACCOUNTS"] = json.dumps(t["accounts"])
+        try:
+            report = run_agent(t["target"])
+        finally:
+            os.environ.pop("WYRMSCAN_IDOR_ACCOUNTS", None)
+            if previous is not None:
+                os.environ["WYRMSCAN_IDOR_ACCOUNTS"] = previous
         elapsed = round(time.time() - start, 1)
 
         findings = extract_findings(report)

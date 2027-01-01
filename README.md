@@ -64,6 +64,13 @@ wyrmscan> https://example.com:8443 ustida tekshiruv # https URL
 ```
 Host `targets.json` da ro'yxatdan o'tgan bo'lishi kerak. Sxema ko'rsatilsa, web vositalar o'sha protokoldan foydalanadi (`https://` → HTTPS). Vosita o'rnatilmagan bo'lsa, dastur sudo parolini faqat o'sha paytda so'raydi.
 
+### IDOR tekshiruvi uchun akkauntlar
+`idor_check` ikkita test akkauntisiz natijani "tasdiqlanmagan" deb beradi. Akkauntlarni muhit o'zgaruvchisida bering (`email` B foydalanuvchini sahifada tanish uchun):
+```bash
+export WYRMSCAN_IDOR_ACCOUNTS='[{"username":"alice","password":"...","email":"alice@test.com"},{"username":"bob","password":"...","email":"bob@test.com"}]'
+```
+Faqat test uchun ochilgan akkauntlardan foydalaning.
+
 ---
 
 ## English

@@ -12,6 +12,10 @@
     {
       "name": "idor_admin",
       "target": "localhost:8082",
+      "accounts": [
+        {"username": "alice", "password": "alice-pass", "email": "alice@test.com"},
+        {"username": "bob", "password": "bob-pass", "email": "bob@test.com"}
+      ],
       "expected": [
         {"type": "idor", "url": "http://localhost:8082/profile", "param": "id"},
         {"type": "admin_panel", "url": "http://localhost:8082/admin", "param": null},
