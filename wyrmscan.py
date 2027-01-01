@@ -764,6 +764,11 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
     return f"(IDOR topilmadi; A akkaunt B akkaunt yozuvini ko'ra olmadi: {b_url})"
 
 
+def has_password_field(html: str) -> bool:
+    """type=password maydoni bormi (qo'shtirnoqli yoki qo'shtirnoqsiz)."""
+    return bool(re.search(r'''type\s*=\s*["']?password\b''', html or "", flags=re.IGNORECASE))
+
+
 def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
     """Find admin/login panels and try a small list of default credentials."""
     from urllib.parse import urljoin, urlparse, urlencode
@@ -812,7 +817,7 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
             continue
         forms = re.findall(r"<form\b([^>]*)>(.*?)</form>", body, flags=re.IGNORECASE | re.DOTALL)
         for attrs, fbody in forms:
-            if not re.search(r'type=["\']?password', fbody, flags=re.IGNORECASE):
+            if not has_password_field(fbody):
                 continue
             am0 = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
             if am0 and am0.group(1).strip() and not _same_origin(urljoin(url, am0.group(1)), base):
@@ -859,21 +864,26 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
                 low = ok_body.lower()
                 if any(w in low for w in error_words):
                     continue
-                # Aniq kirish belgisi 1: sessiya cookie o'rnatildi
-                if len(jar) == 0:
+                # Aniq kirish belgisi: sessiya cookie bor va himoyalangan sahifa
+                # cookie bilan ochiladi, cookie'siz esa rad etiladi yoki login so'raydi.
+                # Cookie yoki sahifa farqining o'zi yetarli emas.
+                if len(jar) == 0 or has_password_field(ok_body):
                     continue
-                # Aniq kirish belgisi 2: himoyalangan sahifa ochildi
                 protected_url = final_url or action
                 try:
                     pst, pbody, _ = _fetch(protected_url, cookie_jar=jar)
+                    ast_, abody, _ = _fetch(protected_url)
                 except Exception:
                     continue
-                if pst != 200 or not pbody or pbody == fail_body:
+                if pst != 200 or not pbody or has_password_field(pbody):
                     continue
-                plow = pbody.lower()
-                if 'type="password"' in plow or "type='password'" in plow:
+                if any(w in pbody.lower() for w in error_words):
                     continue
-                if any(w in plow for w in error_words):
+                denied_without_cookie = (
+                    ast_ != 200 or has_password_field(abody)
+                    or any(w in abody.lower() for w in error_words)
+                )
+                if not denied_without_cookie:
                     continue
                 findings.append(
                     f"[DEFAULT CREDS] Standart parol bilan admin panelga kirish mumkin: "
