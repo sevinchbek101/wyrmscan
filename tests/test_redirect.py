@@ -7,6 +7,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlparse, parse_qs
 
 import pytest
 
@@ -56,7 +57,19 @@ def servers(tmp_path_factory):
     class HttpsHandler(BaseHTTPRequestHandler):
         def do_GET(self):
             rec["https"].hits.append(self.path)
-            body = b"<html><body><h1>https page</h1></body></html>"
+            parsed = urlparse(self.path)
+            if parsed.path == "/search":
+                q = parse_qs(parsed.query).get("q", [""])[0]
+                html = f"<html><body><p>Search results for: {q}</p></body></html>"
+            elif parsed.path in ("", "/"):
+                html = (
+                    "<html><body><h1>https page</h1>"
+                    f'<a href="https://127.0.0.1:{https_port}/search?q=hello">Search</a>'
+                    "</body></html>"
+                )
+            else:
+                html = "<html><body><h1>https page</h1></body></html>"
+            body = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(body)))
@@ -113,16 +126,17 @@ def allowed(tmp_path, monkeypatch, servers):
 
 
 def test_http80_to_https443_is_followed(allowed, servers):
-    status, body = w._fetch(f"http://127.0.0.1:{servers['http']}/hello")
+    status, body, final_url = w._fetch(f"http://127.0.0.1:{servers['http']}/hello")
     assert status == 200
     assert "https page" in body
+    assert final_url == f"https://127.0.0.1:{servers['https']}/hello"
     assert "/hello" in servers["rec"]["https"].hits
 
 
 def test_redirect_blocked_when_https_port_not_allowed(allowed, servers):
     allowed([f"127.0.0.1:{servers['http']}"])
     before = len(servers["rec"]["https"].hits)
-    status, body = w._fetch(f"http://127.0.0.1:{servers['http']}/hello")
+    status, body, _ = w._fetch(f"http://127.0.0.1:{servers['http']}/hello")
     assert status == w.REDIRECT_UNCHECKED
     assert body.startswith("redirect, tekshirilmadi:")
     assert len(servers["rec"]["https"].hits) == before
@@ -131,7 +145,7 @@ def test_redirect_blocked_when_https_port_not_allowed(allowed, servers):
 def test_redirect_to_other_host_is_blocked(allowed, servers):
     servers["state"]["redirect_to"] = f"http://localhost:{servers['other']}"
     try:
-        status, body = w._fetch(f"http://127.0.0.1:{servers['http']}/x")
+        status, body, _ = w._fetch(f"http://127.0.0.1:{servers['http']}/x")
         assert status == w.REDIRECT_UNCHECKED
         assert "tekshirilmadi" in body
         assert servers["rec"]["other"].hits == []
@@ -142,7 +156,7 @@ def test_redirect_to_other_host_is_blocked(allowed, servers):
 def test_redirect_to_other_port_on_same_host_is_blocked(allowed, servers):
     servers["state"]["redirect_to"] = f"http://127.0.0.1:{servers['other']}"
     try:
-        status, body = w._fetch(f"http://127.0.0.1:{servers['http']}/x")
+        status, body, _ = w._fetch(f"http://127.0.0.1:{servers['http']}/x")
         assert status == w.REDIRECT_UNCHECKED
         assert "tekshirilmadi" in body
         assert servers["rec"]["other"].hits == []
@@ -155,3 +169,14 @@ def test_web_param_check_reports_redirect_not_not_found(allowed, servers):
     out = w.run_web_param_check("127.0.0.1", servers["http"], "http", "/")
     assert "redirect, tekshirilmadi" in out
     assert "topilmadi" not in out.lower()
+
+
+def test_xss_on_full_https_link_after_redirect_is_found(allowed, servers):
+    out = w.run_web_param_check("127.0.0.1", servers["http"], "http", "/")
+    expected = f"https://127.0.0.1:{servers['https']}/search?q="
+    assert "[XSS] 'q' parametri HTMLni escape qilmaydi:" in out
+    assert expected in out
+    assert any(
+        hit.startswith("/search?q=") and "xss7f3a" in hit
+        for hit in servers["rec"]["https"].hits
+    )

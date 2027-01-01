@@ -450,11 +450,12 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
 
     base = build_url(host, port, scheme, path)
     try:
-        status, html = _fetch(base)
+        status, html, final_base = _fetch(base)
     except Exception as e:
         return f"(web parametr tekshiruvi xatosi: {e})"
     if status == REDIRECT_UNCHECKED:
         return f"({html})"
+    base = final_base  # havola va formalar yakuniy URL'ga nisbatan hisoblanadi
 
     checks = set()  # (page_url, param_name)
 
@@ -497,7 +498,7 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
         marker = "xss7f3a"
         try:
             u = inject(page_url, param, f"<script>{marker}</script>")
-            st, body = _fetch(u)
+            st, body, _ = _fetch(u)
             if st != REDIRECT_UNCHECKED and f"<script>{marker}</script>" in body:
                 findings.append(f"[XSS] '{param}' parametri HTMLni escape qilmaydi: {u}")
         except Exception:
@@ -506,7 +507,7 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
                              "../../../../../../../../etc/passwd", "/etc/passwd"):
             try:
                 u = inject(page_url, param, payload_path)
-                st, body = _fetch(u)
+                st, body, _ = _fetch(u)
                 if st == REDIRECT_UNCHECKED:
                     continue
                 if "root:x:0:0" in body:
@@ -518,13 +519,14 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
     return "\n".join(dict.fromkeys(findings)) or f"(XSS/LFI topilmadi; tekshirilgan parametrlar: {len(checks)})"
 
 
-def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: int = 0) -> Tuple[int, str]:
-    """Fetch URL without certificate verification. Returns (status, body).
+def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: int = 0) -> Tuple[int, str, str]:
+    """Fetch URL without certificate verification. Returns (status, body, final_url).
 
     Redirects on the same origin are followed. A redirect from http (80) to
     https (443) on the same host is followed only when targets.json allows that
     port. Redirects to another host or port are not followed; in that case
-    (REDIRECT_UNCHECKED, "redirect, tekshirilmadi: <url>") is returned.
+    (REDIRECT_UNCHECKED, "redirect, tekshirilmadi: <url>", <url>) is returned.
+    final_url is the URL of the page that was actually loaded.
     """
     import ssl
     from urllib.parse import urlparse as _up, urljoin
@@ -543,7 +545,7 @@ def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: in
     req = Request(url, data=data) if data is not None else url
     try:
         with opener.open(req, timeout=timeout) as r:
-            return r.status, r.read().decode("utf-8", "ignore")
+            return r.status, r.read().decode("utf-8", "ignore"), url
     except HTTPError as e:
         location = e.headers.get("Location") if e.headers else None
         if e.code in (301, 302, 303, 307, 308) and location:
@@ -563,8 +565,8 @@ def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: in
             ):
                 body_data = data if e.code in (307, 308) else None
                 return _fetch(newurl, data=body_data, timeout=timeout, _depth=_depth + 1)
-            return REDIRECT_UNCHECKED, f"redirect, tekshirilmadi: {newurl}"
-        return e.code, e.read().decode("utf-8", "ignore")
+            return REDIRECT_UNCHECKED, f"redirect, tekshirilmadi: {newurl}", newurl
+        return e.code, e.read().decode("utf-8", "ignore"), url
 
 
 def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
@@ -573,11 +575,12 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
 
     base = build_url(host, port, scheme, path)
     try:
-        status, html = _fetch(base)
+        status, html, final_base = _fetch(base)
     except Exception as e:
         return f"(IDOR tekshiruvi xatosi: {e})"
     if status == REDIRECT_UNCHECKED:
         return f"({html})"
+    base = final_base
 
     candidates = set()
     links = re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE)
@@ -606,7 +609,7 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
         tested += 1
         original = parse_qs(urlparse(page_url).query).get(param, ["1"])[0]
         try:
-            orig_status, orig_body = _fetch(page_url)
+            orig_status, orig_body, _ = _fetch(page_url)
         except Exception:
             continue
         for value in ("1", "2", "3", "4", "5"):
@@ -616,7 +619,7 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
             if not _same_origin(url, base):
                 continue
             try:
-                status, body = _fetch(url)
+                status, body, _ = _fetch(url)
             except Exception:
                 continue
             if status == REDIRECT_UNCHECKED or status != 200 or not body or body == orig_body:
@@ -641,11 +644,12 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
 
     base = build_url(host, port, scheme, path)
     try:
-        status, html = _fetch(base)
+        status, html, final_base = _fetch(base)
     except Exception as e:
         return f"(Admin panel tekshiruvi xatosi: {e})"
     if status == REDIRECT_UNCHECKED:
         return f"({html})"
+    base = final_base
 
     urls = {base}
     for link in re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE):
@@ -663,7 +667,7 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
     found_panels = set()
     for url in sorted(urls):
         try:
-            status, body = _fetch(url)
+            status, body, _ = _fetch(url)
         except Exception:
             continue
         if status == REDIRECT_UNCHECKED:
@@ -710,14 +714,14 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
 
             # Noto'g'ri parol bilan javob (baseline)
             try:
-                _, fail_body = attempt("zzz_no_user", "zzz_wrong_pass")
+                _, fail_body, _ = attempt("zzz_no_user", "zzz_wrong_pass")
             except Exception:
                 fail_body = ""
             error_words = ("rad etildi", "noto'g'ri", "xato", "invalid", "incorrect",
                            "failed", "login failed", "unauthorized", "kirish rad")
             for u, pw in creds:
                 try:
-                    _, ok_body = attempt(u, pw)
+                    _, ok_body, _ = attempt(u, pw)
                 except Exception:
                     continue
                 if not ok_body or ok_body == fail_body:
