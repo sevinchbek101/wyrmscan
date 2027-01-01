@@ -176,12 +176,19 @@ def build_url(host: str, port: Optional[int], scheme: Optional[str] = None, path
 # ============================================================
 def redact_secrets(text: str) -> str:
     """Redact API keys, tokens, passwords from log entries."""
-    # Common secret patterns
-    text = re.sub(r'(bearer|token|api[_-]?key|password|passwd|pwd)\s*[:=]\s*[^\s]+', r'\1=***REDACTED***', text, flags=re.IGNORECASE)
-    # Known key formats: OpenAI, GitHub PAT, AWS, GCP
-    text = re.sub(r'\b(sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16}|ya29\.[a-zA-Z0-9_-]{20,})\b', '***REDACTED***', text)
-    # Generic long base64-like strings (20+ chars)
-    text = re.sub(r'[a-zA-Z0-9_+/=-]{20,}', '***REDACTED***', text)
+    # Authorization sarlavhalari: "Bearer xxx", "Basic xxx"
+    text = re.sub(r'\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}', r'\1 ***REDACTED***', text, flags=re.IGNORECASE)
+    # key=value, key: value va JSON ("password": "x")
+    text = re.sub(
+        r"""((?:password|passwd|pwd|token|api[_-]?key|secret)["']?\s*[:=]\s*)"""
+        r"""("(?:[^"\\]|\\.)*"|'[^']*'|[^\s,&;}"']+)""",
+        r'\1***REDACTED***', text, flags=re.IGNORECASE)
+    # URL ichidagi parol: http://user:parol@host
+    text = re.sub(r'(://[^/\s:@]+:)[^@\s/]+@', r'\1***REDACTED***@', text)
+    # Ma'lum kalit formatlari: OpenAI, GitHub, AWS, GCP
+    text = re.sub(r'\b(sk-[a-zA-Z0-9_-]{20,}|ghp_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16}|ya29\.[a-zA-Z0-9_-]{20,}|AIza[a-zA-Z0-9_-]{30,})', '***REDACTED***', text)
+    # Uzun tasodifiy satrlar (harf va raqam aralash). '/' kirmaydi, URL yo'llari saqlanadi
+    text = re.sub(r'(?<![A-Za-z0-9_+=-])(?=[A-Za-z0-9_+=-]*[0-9])(?=[A-Za-z0-9_+=-]*[A-Za-z])[A-Za-z0-9_+=-]{24,}', '***REDACTED***', text)
     return text
 
 
