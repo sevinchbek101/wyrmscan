@@ -414,6 +414,18 @@ def run_testssl(host: str, port: Optional[int] = None, scheme: Optional[str] = N
     return result.stdout or f"(testssl natija qaytarmadi: {result.stderr[:300]})"
 
 
+REDIRECT_UNCHECKED = -1
+MAX_REDIRECTS = 5
+# Faqat shu portlar orasidagi http -> https ko'chishiga (bitta hostda) ergashamiz.
+HTTP_TO_HTTPS_PORTS = {80: 443}
+
+
+def _origin_allowed(host: str, port: int) -> bool:
+    """targets.json port cheklovini hisobga olib host:port ruxsat etilganini tekshiradi."""
+    host = host.lower()
+    return is_target_allowed(host) or is_target_allowed(f"{host}:{port}")
+
+
 def _same_origin(url: str, base: str) -> bool:
     """True if url points to the same host and port as base (allowed target only)."""
     from urllib.parse import urlparse
@@ -433,9 +445,11 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
 
     base = build_url(host, port, scheme, path)
     try:
-        _, html = _fetch(base)
+        status, html = _fetch(base)
     except Exception as e:
         return f"(web parametr tekshiruvi xatosi: {e})"
+    if status == REDIRECT_UNCHECKED:
+        return f"({html})"
 
     checks = set()  # (page_url, param_name)
 
@@ -478,8 +492,8 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
         marker = "xss7f3a"
         try:
             u = inject(page_url, param, f"<script>{marker}</script>")
-            _, body = _fetch(u)
-            if f"<script>{marker}</script>" in body:
+            st, body = _fetch(u)
+            if st != REDIRECT_UNCHECKED and f"<script>{marker}</script>" in body:
                 findings.append(f"[XSS] '{param}' parametri HTMLni escape qilmaydi: {u}")
         except Exception:
             pass
@@ -487,7 +501,9 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
                              "../../../../../../../../etc/passwd", "/etc/passwd"):
             try:
                 u = inject(page_url, param, payload_path)
-                _, body = _fetch(u)
+                st, body = _fetch(u)
+                if st == REDIRECT_UNCHECKED:
+                    continue
                 if "root:x:0:0" in body:
                     findings.append(f"[LFI] '{param}' parametri fayl o'qiydi: {u}")
                     break
@@ -497,35 +513,52 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
     return "\n".join(dict.fromkeys(findings)) or f"(XSS/LFI topilmadi; tekshirilgan parametrlar: {len(checks)})"
 
 
-def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15) -> Tuple[int, str]:
+def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: int = 0) -> Tuple[int, str]:
     """Fetch URL without certificate verification. Returns (status, body).
 
-    Redirects to another host or port are not followed, so requests never
-    leave the target origin.
+    Redirects on the same origin are followed. A redirect from http (80) to
+    https (443) on the same host is followed only when targets.json allows that
+    port. Redirects to another host or port are not followed; in that case
+    (REDIRECT_UNCHECKED, "redirect, tekshirilmadi: <url>") is returned.
     """
     import ssl
-    from urllib.parse import urlparse as _up
+    from urllib.parse import urlparse as _up, urljoin
     from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler
     from urllib.error import HTTPError
     p0 = _up(url)
     host = (p0.hostname or "").lower()
     port = p0.port or (443 if p0.scheme == "https" else 80)
 
-    class SameOriginRedirect(HTTPRedirectHandler):
+    class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
-            p = _up(newurl)
-            n_port = p.port or (443 if p.scheme == "https" else 80)
-            if (p.hostname or "").lower() != host or n_port != port:
-                return None
-            return super().redirect_request(req, fp, code, msg, headers, newurl)
+            return None
 
     ctx = ssl._create_unverified_context()
-    opener = build_opener(SameOriginRedirect(), HTTPSHandler(context=ctx))
+    opener = build_opener(NoRedirect(), HTTPSHandler(context=ctx))
     req = Request(url, data=data) if data is not None else url
     try:
         with opener.open(req, timeout=timeout) as r:
             return r.status, r.read().decode("utf-8", "ignore")
     except HTTPError as e:
+        location = e.headers.get("Location") if e.headers else None
+        if e.code in (301, 302, 303, 307, 308) and location:
+            newurl = urljoin(url, location)
+            p = _up(newurl)
+            new_host = (p.hostname or "").lower()
+            new_port = p.port or (443 if p.scheme == "https" else 80)
+            upgrade = (
+                p0.scheme == "http" and port in HTTP_TO_HTTPS_PORTS
+                and p.scheme == "https" and new_port == HTTP_TO_HTTPS_PORTS[port]
+            )
+            same_origin = new_host == host and new_port == port
+            if (
+                _depth < MAX_REDIRECTS
+                and _origin_allowed(new_host, new_port)
+                and (same_origin or upgrade)
+            ):
+                body_data = data if e.code in (307, 308) else None
+                return _fetch(newurl, data=body_data, timeout=timeout, _depth=_depth + 1)
+            return REDIRECT_UNCHECKED, f"redirect, tekshirilmadi: {newurl}"
         return e.code, e.read().decode("utf-8", "ignore")
 
 
@@ -535,9 +568,11 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
 
     base = build_url(host, port, scheme, path)
     try:
-        _, html = _fetch(base)
+        status, html = _fetch(base)
     except Exception as e:
         return f"(IDOR tekshiruvi xatosi: {e})"
+    if status == REDIRECT_UNCHECKED:
+        return f"({html})"
 
     candidates = set()
     links = re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE)
@@ -579,7 +614,7 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
                 status, body = _fetch(url)
             except Exception:
                 continue
-            if status != 200 or not body or body == orig_body:
+            if status == REDIRECT_UNCHECKED or status != 200 or not body or body == orig_body:
                 continue
             # Boshqa yozuv ko'rinishi: javob o'zgargan va unda shaxsiy ma'lumot belgilari bor
             looks_like_record = ("@" in body and "@" in orig_body) or (
@@ -601,9 +636,11 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
 
     base = build_url(host, port, scheme, path)
     try:
-        _, html = _fetch(base)
+        status, html = _fetch(base)
     except Exception as e:
         return f"(Admin panel tekshiruvi xatosi: {e})"
+    if status == REDIRECT_UNCHECKED:
+        return f"({html})"
 
     urls = {base}
     for link in re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE):
@@ -617,11 +654,15 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
     creds = [("admin", "admin"), ("admin", "password"), ("admin", "123456"),
              ("admin", "admin123"), ("user", "user"), ("root", "root")]
     findings = []
+    redirect_notes = []
     found_panels = set()
     for url in sorted(urls):
         try:
             status, body = _fetch(url)
         except Exception:
+            continue
+        if status == REDIRECT_UNCHECKED:
+            redirect_notes.append(body)
             continue
         if status != 200:
             continue
@@ -686,6 +727,8 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
 
     if findings:
         return "\n".join(dict.fromkeys(findings))
+    if redirect_notes:
+        return "\n".join(f"({n})" for n in dict.fromkeys(redirect_notes))
     return f"(Ochiq admin panel topilmadi; tekshirilgan manzillar: {len(urls)})"
 
 
