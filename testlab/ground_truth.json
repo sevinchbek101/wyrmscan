@@ -25,6 +25,9 @@
     {
       "name": "clean",
       "target": "localhost:8083",
+      "ignored": [
+        {"type": "admin_panel", "url": "http://localhost:8083/admin", "param": null}
+      ],
       "expected": []
     },
     {

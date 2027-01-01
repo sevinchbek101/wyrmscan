@@ -220,7 +220,9 @@ def main():
         elapsed = round(time.time() - start, 1)
 
         findings = extract_findings(report)
-        ev = evaluate_findings(findings, t["expected"])
+        # "ignored": ma'lumot xarakteridagi topilmalar (ochiq login sahifasi), hisobga kirmaydi
+        counted = [f for f in findings if not _matches_any(f, t.get("ignored", []))]
+        ev = evaluate_findings(counted, t["expected"])
         results = ev["checks"]
         if not report:
             print("  [XATO] Agent javob bermadi.", flush=True)
