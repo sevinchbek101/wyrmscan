@@ -1191,6 +1191,17 @@ def run_agent_turn(contents: List[Any], tools: List[Any], registry: Dict[str, Di
     return f"[OGOHLANTIRISH: {MAX_LOOP_STEPS} qadam limitiga yetildi. Qisman natijalar uchun audit_log.jsonl'ni tekshiring.]"
 
 
+def run_user_turn(contents: List[Any], user_input: str, tools: List[Any],
+                  registry: Dict[str, Dict[str, Any]], op: str) -> Optional[str]:
+    """Bitta navbat. API xatosida tarix navbat boshidagi holatga qaytadi."""
+    start = len(contents)
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_input)]))
+    report = run_agent_turn(contents, tools, registry, op)
+    if report is None:
+        del contents[start:]
+    return report
+
+
 # ============================================================
 # 8. LOGO VA BANNER
 # ============================================================
@@ -1281,14 +1292,10 @@ def main():
             continue
 
         trim_history(contents)
-        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_input)]))
-
         with Live(Spinner("dots", text="[cyan]ishlanmoqda...[/cyan]"), console=console):
-            report = run_agent_turn(contents, tools, TOOL_REGISTRY, operator)
+            report = run_user_turn(contents, user_input, tools, TOOL_REGISTRY, operator)
 
         if report is None:
-            # Xato tarixni bulg'amasin: oxirgi foydalanuvchi xabarini olib tashlaymiz
-            contents.pop()
             console.print("  Javob olinmadi. Qaytadan urinib ko'ring.\n", style="yellow")
             continue
 
