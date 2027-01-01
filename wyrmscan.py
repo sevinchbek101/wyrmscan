@@ -519,7 +519,8 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
     return "\n".join(dict.fromkeys(findings)) or f"(XSS/LFI topilmadi; tekshirilgan parametrlar: {len(checks)})"
 
 
-def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: int = 0) -> Tuple[int, str, str]:
+def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: int = 0,
+           cookie_jar: Optional[Any] = None) -> Tuple[int, str, str]:
     """Fetch URL without certificate verification. Returns (status, body, final_url).
 
     Redirects on the same origin are followed. A redirect from http (80) to
@@ -530,7 +531,7 @@ def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: in
     """
     import ssl
     from urllib.parse import urlparse as _up, urljoin
-    from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler
+    from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler, HTTPCookieProcessor
     from urllib.error import HTTPError
     p0 = _up(url)
     host = (p0.hostname or "").lower()
@@ -541,7 +542,10 @@ def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: in
             return None
 
     ctx = ssl._create_unverified_context()
-    opener = build_opener(NoRedirect(), HTTPSHandler(context=ctx))
+    handlers = [NoRedirect(), HTTPSHandler(context=ctx)]
+    if cookie_jar is not None:
+        handlers.append(HTTPCookieProcessor(cookie_jar))
+    opener = build_opener(*handlers)
     req = Request(url, data=data) if data is not None else url
     try:
         with opener.open(req, timeout=timeout) as r:
@@ -564,13 +568,50 @@ def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15, _depth: in
                 and (same_origin or upgrade)
             ):
                 body_data = data if e.code in (307, 308) else None
-                return _fetch(newurl, data=body_data, timeout=timeout, _depth=_depth + 1)
+                return _fetch(newurl, data=body_data, timeout=timeout, _depth=_depth + 1, cookie_jar=cookie_jar)
             return REDIRECT_UNCHECKED, f"redirect, tekshirilmadi: {newurl}", newurl
         return e.code, e.read().decode("utf-8", "ignore"), url
 
 
-def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
-    """Test numeric query parameters for IDOR by changing values and comparing responses."""
+IDOR_DENY_WORDS = ("forbidden", "access denied", "ruxsat", "kirish rad", "unauthorized",
+                   "not allowed", "login required", "not found", "topilmadi", "xato")
+IDOR_LOGIN_ERROR_WORDS = ("invalid", "incorrect", "rad etildi", "noto'g'ri", "login failed",
+                          "unauthorized", "xato", "forbidden")
+IDOR_MAX_ID = 5
+
+
+def _idor_accounts(accounts: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Ikki test akkauntini qaytaradi. Berilmasa WYRMSCAN_IDOR_ACCOUNTS env'dan o'qiydi."""
+    if accounts is None:
+        raw = os.getenv("WYRMSCAN_IDOR_ACCOUNTS", "").strip()
+        if raw:
+            try:
+                accounts = json.loads(raw)
+            except (ValueError, TypeError):
+                accounts = None
+    if not isinstance(accounts, list) or len(accounts) < 2:
+        return []
+    out = []
+    for acc in accounts[:2]:
+        if isinstance(acc, dict) and acc.get("username") and acc.get("password"):
+            out.append(acc)
+    return out if len(out) == 2 else []
+
+
+def _idor_identifier(account: Dict[str, Any]) -> str:
+    """Akkauntni sahifada tanish uchun belgi (email yoki username)."""
+    return str(account.get("email") or account.get("identifier") or account.get("username") or "").strip().lower()
+
+
+def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "",
+                   accounts: Optional[List[Dict[str, Any]]] = None) -> str:
+    """Test numeric query parameters for IDOR with two test accounts.
+
+    A akkaunt bilan B akkaunt yozuviga kirish mumkinligi tekshiriladi. Akkauntlar
+    berilmasa natija 'tasdiqlanmagan' bo'ladi. Akkauntlar accounts parametri yoki
+    WYRMSCAN_IDOR_ACCOUNTS env (JSON: [{"username":..,"password":..}, ...]) orqali beriladi.
+    """
+    from http.cookiejar import CookieJar
     from urllib.parse import urljoin, urlparse, parse_qs, urlencode, urlunparse
 
     base = build_url(host, port, scheme, path)
@@ -581,6 +622,48 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
     if status == REDIRECT_UNCHECKED:
         return f"({html})"
     base = final_base
+
+    accs = _idor_accounts(accounts)
+    if not accs:
+        return "(IDOR tasdiqlanmagan; test akkauntlari berilmagan)"
+
+    def has_deny_word(text: str) -> bool:
+        low = (text or "").lower()
+        return any(w in low for w in IDOR_DENY_WORDS)
+
+    def find_login_form(page_url: str, page_html: str):
+        forms = re.findall(r"<form\b([^>]*)>(.*?)</form>", page_html, flags=re.IGNORECASE | re.DOTALL)
+        for attrs, fbody in forms:
+            if not re.search(r'type=["\']?password', fbody, flags=re.IGNORECASE):
+                continue
+            am = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+            action = urljoin(page_url, am.group(1)) if am and am.group(1).strip() else page_url
+            if not _same_origin(action, base):
+                continue
+            names = re.findall(r'<input[^>]*name=["\']([^"\']+)["\']', fbody, flags=re.IGNORECASE)
+            user_field = next((n for n in names if re.search(r"user|email|login|name", n, re.I)), names[0] if names else "username")
+            pass_field = next((n for n in names if re.search(r"pass", n, re.I)), "password")
+            method = "GET" if re.search(r'method=["\']?get', attrs, re.I) else "POST"
+            return {"action": action, "user_field": user_field, "pass_field": pass_field, "method": method}
+        return None
+
+    login_form = find_login_form(base, html)
+    if not login_form:
+        for login_path in ("/login", "/signin", "/admin/login", "/admin"):
+            u = urljoin(base, login_path)
+            if not _same_origin(u, base):
+                continue
+            try:
+                st, page, final_u = _fetch(u)
+            except Exception:
+                continue
+            if st != 200:
+                continue
+            login_form = find_login_form(final_u, page)
+            if login_form:
+                break
+    if not login_form:
+        return "(IDOR tasdiqlanmagan; login formasi topilmadi)"
 
     candidates = set()
     links = re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE)
@@ -595,7 +678,7 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
         if vals and vals[0].isdigit():
             candidates.add((base, k))
     if not candidates:
-        return "(IDOR topilmadi; raqamli parametrli havola yo'q)"
+        return "(IDOR tasdiqlanmagan; raqamli parametrli havola yo'q)"
 
     def with_value(url: str, param: str, value: str) -> str:
         parts = urlparse(url)
@@ -603,39 +686,82 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
         q[param] = [value]
         return urlunparse(parts._replace(query=urlencode(q, doseq=True)))
 
-    findings = set()
-    tested = 0
-    for page_url, param in sorted(candidates):
-        tested += 1
-        original = parse_qs(urlparse(page_url).query).get(param, ["1"])[0]
+    def login(account: Dict[str, Any]):
+        """Akkaunt bilan kiradi. Muvaffaqiyatli bo'lsa (jar, None), aks holda (None, sabab)."""
+        user = str(account.get("username", ""))
+        pw = str(account.get("password", ""))
+        field_payload = lambda u, p: urlencode({login_form["user_field"]: u, login_form["pass_field"]: p})
         try:
-            orig_status, orig_body, _ = _fetch(page_url)
+            fail_jar = CookieJar()
+            payload = field_payload("zzz_no_user", "zzz_wrong_pass")
+            if login_form["method"] == "GET":
+                sep = "&" if "?" in login_form["action"] else "?"
+                _, fail_body, _ = _fetch(login_form["action"] + sep + payload, cookie_jar=fail_jar)
+            else:
+                _, fail_body, _ = _fetch(login_form["action"], data=payload.encode(), cookie_jar=fail_jar)
         except Exception:
-            continue
-        for value in ("1", "2", "3", "4", "5"):
-            if value == original:
-                continue
-            url = with_value(page_url, param, value)
-            if not _same_origin(url, base):
+            fail_body = ""
+        jar = CookieJar()
+        try:
+            payload = field_payload(user, pw)
+            if login_form["method"] == "GET":
+                sep = "&" if "?" in login_form["action"] else "?"
+                st, body, _ = _fetch(login_form["action"] + sep + payload, cookie_jar=jar)
+            else:
+                st, body, _ = _fetch(login_form["action"], data=payload.encode(), cookie_jar=jar)
+        except Exception as e:
+            return None, str(e)
+        if st != 200:
+            return None, f"HTTP {st}"
+        low = (body or "").lower()
+        if any(w in low for w in IDOR_LOGIN_ERROR_WORDS):
+            return None, "login rad etildi"
+        if body == fail_body and len(jar) == 0:
+            return None, "login javobi noto'g'ri parol bilan bir xil"
+        return jar, None
+
+    account_a, account_b = accs[0], accs[1]
+    jar_a, err_a = login(account_a)
+    if jar_a is None:
+        return f"(IDOR tasdiqlanmagan; A akkaunt bilan kirish muvaffaqiyatsiz: {err_a})"
+    jar_b, err_b = login(account_b)
+    if jar_b is None:
+        return f"(IDOR tasdiqlanmagan; B akkaunt bilan kirish muvaffaqiyatsiz: {err_b})"
+    ident_b = _idor_identifier(account_b)
+    if not ident_b:
+        return "(IDOR tasdiqlanmagan; B akkaunt belgisi yo'q)"
+
+    # B akkauntning o'z yozuvi manzilini topamiz (uning sessiyasi bilan)
+    b_urls = []
+    for page_url, param in sorted(candidates):
+        original = parse_qs(urlparse(page_url).query).get(param, ["1"])[0]
+        for value in sorted({original} | {str(v) for v in range(1, IDOR_MAX_ID + 1)}):
+            u = with_value(page_url, param, value)
+            if not _same_origin(u, base):
                 continue
             try:
-                status, body, _ = _fetch(url)
+                st, body, _ = _fetch(u, cookie_jar=jar_b)
             except Exception:
                 continue
-            if status == REDIRECT_UNCHECKED or status != 200 or not body or body == orig_body:
-                continue
-            # Boshqa yozuv ko'rinishi: javob o'zgargan va unda shaxsiy ma'lumot belgilari bor
-            looks_like_record = ("@" in body and "@" in orig_body) or (
-                orig_body[:200] in body and body != orig_body
-            )
-            if looks_like_record and abs(len(body) - len(orig_body)) > 10:
-                findings.add(
-                    f"[IDOR] '{param}' parametri qiymatini o'zgartirib boshqa foydalanuvchi yozuvini ko'rish mumkin: "
-                    f"{url} (dastlab {param}={original})"
-                )
-    if findings:
-        return "\n".join(sorted(findings))
-    return f"(IDOR topilmadi; tekshirilgan raqamli parametrlar: {tested})"
+            if st == 200 and ident_b in (body or "").lower() and not has_deny_word(body):
+                b_urls.append((u, param))
+                break
+        if b_urls:
+            break
+    if not b_urls:
+        return "(IDOR tasdiqlanmagan; B akkaunt yozuvi topilmadi)"
+
+    b_url, param = b_urls[0]
+    try:
+        st, a_body, _ = _fetch(b_url, cookie_jar=jar_a)
+    except Exception as e:
+        return f"(IDOR tasdiqlanmagan; tekshirib bo'lmadi: {e})"
+    if st == 200 and ident_b in (a_body or "").lower() and not has_deny_word(a_body):
+        return (
+            f"[IDOR] '{param}' parametri bilan A akkaunt ({account_a.get('username')}) "
+            f"B akkaunt ({account_b.get('username')}) ma'lumotini ko'ra oladi: {b_url}"
+        )
+    return f"(IDOR topilmadi; A akkaunt B akkaunt yozuvini ko'ra olmadi: {b_url})"
 
 
 def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
@@ -752,7 +878,7 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "idor_check": {
         "bin": "python3",
-        "description": "Checks numeric URL parameters (e.g. id=1) for IDOR: changes the value and compares responses to see if another user's record becomes visible. Use on web targets that have profile/view links with numeric ids.",
+        "description": "Checks numeric URL parameters (e.g. id=1) for IDOR with two test accounts: logs in as account A and checks if A can open account B's record. Accounts come from WYRMSCAN_IDOR_ACCOUNTS env (JSON list of {username,password}) or the accounts argument; without accounts the result is 'tasdiqlanmagan' (unconfirmed). Use on web targets that have profile/view links with numeric ids.",
         "install": [],
         "run": run_idor_check
     },
