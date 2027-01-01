@@ -133,6 +133,10 @@ def finding_matches(finding, expected) -> bool:
     return True
 
 
+def _matches_any(finding, expected) -> bool:
+    return any(finding_matches(finding, item) for item in expected)
+
+
 def score_findings(findings, expected):
     """Har bir kutilgan topilma uchun mos topilma bor-yo'qligini qaytaradi."""
     results = []
@@ -145,6 +149,38 @@ def score_findings(findings, expected):
             "found": found,
         })
     return results
+
+
+def evaluate_findings(findings, expected):
+    """Recall, precision va yolg'on topilmalarni hisoblaydi.
+
+    - recall: kutilgan topilmalarning qancha qismi topildi.
+    - precision: agent aytgan topilmalarning qancha qismi haqiqiy (kutilganlarga mos).
+    - yolg'on topilma (false positive): hech bir kutilgan topilmaga mos kelmagan yozuv.
+    """
+    checks = score_findings(findings, expected)
+    false_positives = [f for f in findings if not _matches_any(f, expected)]
+    tp = len(findings) - len(false_positives)
+    expected_found = sum(1 for c in checks if c["found"])
+    if findings:
+        precision = tp / len(findings)
+    else:
+        precision = 1.0 if not expected else 0.0
+    recall = expected_found / len(expected) if expected else 1.0
+    return {
+        "checks": checks,
+        "false_positives": false_positives,
+        "tp": tp,
+        "fp": len(false_positives),
+        "expected": len(expected),
+        "found": expected_found,
+        "precision": precision,
+        "recall": recall,
+    }
+
+
+def _pct(value: float) -> str:
+    return f"{round(100 * value)}%"
 
 
 def main():
@@ -166,7 +202,7 @@ def main():
             sys.exit(1)
 
     all_results = []
-    total_found = total_expected = 0
+    total_found = total_expected = total_tp = total_fp = 0
 
     for t in targets:
         print(f"\n=== {t['name']} ({t['target']}) ===", flush=True)
@@ -175,25 +211,41 @@ def main():
         elapsed = round(time.time() - start, 1)
 
         findings = extract_findings(report)
-        results = score_findings(findings, t["expected"])
+        ev = evaluate_findings(findings, t["expected"])
+        results = ev["checks"]
         if not report:
             print("  [XATO] Agent javob bermadi.", flush=True)
 
-        found = sum(1 for r in results if r["found"])
+        found = ev["found"]
         total_found += found
-        total_expected += len(results)
-        print(f"  Vaqt: {elapsed}s | Tuzilgan topilmalar: {len(findings)} | Natija: {found}/{len(results)}", flush=True)
+        total_expected += ev["expected"]
+        total_tp += ev["tp"]
+        total_fp += ev["fp"]
+        print(
+            f"  Vaqt: {elapsed}s | Topilmalar: {len(findings)} | "
+            f"Natija: {found}/{ev['expected']} | Recall: {_pct(ev['recall'])} | "
+            f"Precision: {_pct(ev['precision'])} | Yolg'on topilmalar: {ev['fp']}",
+            flush=True,
+        )
         for r in results:
             label = f"{r['type']} {r['url'] or ''} {r['param'] or ''}".strip()
             print(f"  [{'+' if r['found'] else '-'}] {label}", flush=True)
+        for fp in ev["false_positives"]:
+            print(f"  [YOLG'ON] {fp['type']} {fp.get('url') or ''} {fp.get('param') or ''}".strip(), flush=True)
         all_results.append({
             "name": t["name"], "target": t["target"], "elapsed_s": elapsed,
-            "score": f"{found}/{len(results)}", "checks": results,
-            "findings": findings, "report": report,
+            "score": f"{found}/{ev['expected']}",
+            "found": found, "expected": ev["expected"],
+            "precision": ev["precision"], "recall": ev["recall"],
+            "false_positives": ev["false_positives"],
+            "checks": results, "findings": findings, "report": report,
         })
 
+    total_precision = total_tp / (total_tp + total_fp) if (total_tp + total_fp) else 1.0
+    total_recall = total_found / total_expected if total_expected else 1.0
     print("\n" + "=" * 50)
-    print(f"UMUMIY NATIJA: {total_found}/{total_expected} ({round(100 * total_found / max(total_expected, 1))}%)")
+    print(f"UMUMIY NATIJA: {total_found}/{total_expected} | Recall: {_pct(total_recall)} | "
+          f"Precision: {_pct(total_precision)} | Yolg'on topilmalar: {total_fp}")
     print("=" * 50)
 
     if args.output:

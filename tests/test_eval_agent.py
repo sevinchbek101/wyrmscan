@@ -92,3 +92,48 @@ def test_missing_structured_fields_are_dropped():
         "not a dict",
     ])
     assert eval_agent.extract_findings(report) == []
+
+
+def test_false_positives_are_counted_and_precision_drops():
+    expected = _target("webapp")["expected"]
+    report = json.dumps([
+        {"type": "sqli", "url": "http://localhost:8081/", "param": "username", "evidence": "sqlmap proof"},
+        {"type": "xss", "url": "http://localhost:8081/", "param": "search", "evidence": "reflected script"},
+        {"type": "lfi", "url": "http://localhost:8081/", "param": "page", "evidence": "passwd read"},
+        {"type": "idor", "url": "http://localhost:8081/profile", "param": "id", "evidence": "made up"},
+        {"type": "xss", "url": "http://localhost:8081/about", "param": "name", "evidence": "made up"},
+    ])
+    findings = eval_agent.extract_findings(report)
+    ev = eval_agent.evaluate_findings(findings, expected)
+    assert ev["found"] == 3
+    assert ev["recall"] == 1.0
+    assert ev["fp"] == 2
+    assert len(ev["false_positives"]) == 2
+    assert ev["precision"] == pytest.approx(3 / 5)
+
+
+def test_precision_is_zero_when_only_false_positives():
+    expected = _target("webapp")["expected"]
+    findings = [{"type": "sqli", "url": "http://localhost:8081/", "param": "q", "evidence": "x"}]
+    ev = eval_agent.evaluate_findings(findings, expected)
+    assert ev["found"] == 0
+    assert ev["recall"] == 0.0
+    assert ev["precision"] == 0.0
+    assert ev["fp"] == 1
+
+
+def test_text_report_has_zero_precision_and_recall():
+    findings = eval_agent.extract_findings("SQL injection topilmadi")
+    ev = eval_agent.evaluate_findings(findings, _target("webapp")["expected"])
+    assert ev["precision"] == 0.0
+    assert ev["recall"] == 0.0
+    assert ev["fp"] == 0
+
+
+def test_clean_target_with_no_findings_is_perfect():
+    ev = eval_agent.evaluate_findings([], [])
+    assert ev["found"] == 0
+    assert ev["expected"] == 0
+    assert ev["fp"] == 0
+    assert ev["precision"] == 1.0
+    assert ev["recall"] == 1.0
