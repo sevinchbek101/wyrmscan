@@ -115,8 +115,8 @@ def is_target_allowed(target: str) -> bool:
     return target.lower() in load_allowed_targets()
 
 
-def parse_target(target: str) -> Tuple[str, Optional[int], Optional[str]]:
-    """Parse target into (host, port, scheme). Scheme is None for bare host/port forms."""
+def parse_target(target: str) -> Tuple[str, Optional[int], Optional[str], str]:
+    """Parse target into (host, port, scheme, path). path keeps the URL path and query."""
     from urllib.parse import urlparse
 
     target = (target or "").strip()
@@ -126,7 +126,7 @@ def parse_target(target: str) -> Tuple[str, Optional[int], Optional[str]]:
             parsed = urlparse(target)
             host = parsed.hostname or ""
         except ValueError:
-            return ("", None, None)
+            return ("", None, None, "")
         scheme = (parsed.scheme or "").lower() or None
         try:
             port = parsed.port
@@ -134,28 +134,41 @@ def parse_target(target: str) -> Tuple[str, Optional[int], Optional[str]]:
             port = -1  # noto'g'ri port — validate_target rad etadi
         if port is None and scheme in ("http", "https"):
             port = 443 if scheme == "https" else 80
-        return (host, port, scheme)
+        path = parsed.path or ""
+        if parsed.query:
+            path += "?" + parsed.query
+        if path and not path.startswith("/"):
+            path = "/" + path
+        return (host, port, scheme, path)
 
-    if ":" in target:
-        parts = target.rsplit(":", 1)
+    hostport, sep, rest = target.partition("/")
+    path = ("/" + rest) if sep else ""
+    if ":" in hostport:
+        parts = hostport.rsplit(":", 1)
         try:
             port = int(parts[1])
-            return (parts[0], port, None)
+            return (parts[0], port, None, path)
         except ValueError:
-            return (target, None, None)
+            return (hostport, None, None, path)
 
-    return (target, None, None)
+    return (hostport, None, None, path)
 
 
-def build_url(host: str, port: Optional[int], scheme: Optional[str] = None) -> str:
-    """Build an HTTP(S) URL from parsed target parts."""
+def build_url(host: str, port: Optional[int], scheme: Optional[str] = None, path: str = "") -> str:
+    """Build an HTTP(S) URL from parsed target parts, keeping path and query."""
     if scheme == "https" or (scheme is None and port == 443):
         proto, default_port = "https", 443
     else:
         proto, default_port = "http", 80
     if port and port != default_port:
-        return f"{proto}://{host}:{port}"
-    return f"{proto}://{host}"
+        url = f"{proto}://{host}:{port}"
+    else:
+        url = f"{proto}://{host}"
+    if path:
+        if not path.startswith("/"):
+            path = "/" + path
+        url += path
+    return url
 
 
 # ============================================================
@@ -265,7 +278,7 @@ def ensure_tool_installed(tool_name: str, tool: Dict[str, Any]) -> Dict[str, Any
 # 4. TARGETNI VALIDATSIYA QILISH
 # ============================================================
 def validate_target(target: str) -> Optional[str]:
-    host, port, scheme = parse_target(target)
+    host, port, scheme, _path = parse_target(target)
 
     if scheme is not None and scheme not in ("http", "https"):
         return "XATO: Faqat http:// yoki https:// sxemasi ruxsat etiladi."
@@ -292,7 +305,7 @@ def validate_target(target: str) -> Optional[str]:
 # ============================================================
 # 5. VOSITALAR REESTRI
 # ============================================================
-def run_nmap(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
+def run_nmap(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
     cmd = ["timeout", "300", "nmap", "-sV", "-T4"]
     if port:
         cmd.extend(["-p", str(port)])
@@ -303,8 +316,8 @@ def run_nmap(host: str, port: Optional[int] = None, scheme: Optional[str] = None
     return result.stdout or f"(nmap natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_nikto(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
-    url = build_url(host, port, scheme)
+def run_nikto(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
+    url = build_url(host, port, scheme, path)
     result = subprocess.run(
         ["timeout", "120", "nikto", "-h", url, "-Tuning", "1,2,3,5,9"],
         capture_output=True, text=True, timeout=130
@@ -312,7 +325,7 @@ def run_nikto(host: str, port: Optional[int] = None, scheme: Optional[str] = Non
     return result.stdout or f"(nikto natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_sslscan(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
+def run_sslscan(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
     target = f"{host}:{port}" if port else host
     result = subprocess.run(
         ["timeout", "180", "sslscan", target],
@@ -321,8 +334,8 @@ def run_sslscan(host: str, port: Optional[int] = None, scheme: Optional[str] = N
     return result.stdout or f"(sslscan natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_sqlmap(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
-    url = build_url(host, port, scheme)
+def run_sqlmap(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
+    url = build_url(host, port, scheme, path)
     result = subprocess.run(
         ["timeout", "600", "sqlmap", "-u", url, "--forms", "--crawl=2", "--batch", "--smart", "--flush-session", "--risk=1", "--level=1"],
         capture_output=True, text=True, timeout=610
@@ -330,8 +343,8 @@ def run_sqlmap(host: str, port: Optional[int] = None, scheme: Optional[str] = No
     return result.stdout or f"(sqlmap natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_dirb(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
-    url = build_url(host, port, scheme)
+def run_dirb(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
+    url = build_url(host, port, scheme, path)
     result = subprocess.run(
         ["timeout", "300", "dirb", url, "-S", "-w"],
         capture_output=True, text=True, timeout=310
@@ -339,8 +352,8 @@ def run_dirb(host: str, port: Optional[int] = None, scheme: Optional[str] = None
     return result.stdout or f"(dirb natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_gobuster(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
-    url = build_url(host, port, scheme)
+def run_gobuster(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
+    url = build_url(host, port, scheme, path)
     wordlist_candidates = [
         "/usr/share/wordlists/dirb/common.txt",
         "/usr/share/dirb/wordlists/common.txt",
@@ -357,8 +370,8 @@ def run_gobuster(host: str, port: Optional[int] = None, scheme: Optional[str] = 
     return result.stdout or f"(gobuster natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_whatweb(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
-    url = build_url(host, port, scheme)
+def run_whatweb(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
+    url = build_url(host, port, scheme, path)
     result = subprocess.run(
         ["timeout", "60", "whatweb", url, "-a", "3"],
         capture_output=True, text=True, timeout=70
@@ -366,8 +379,8 @@ def run_whatweb(host: str, port: Optional[int] = None, scheme: Optional[str] = N
     return result.stdout or f"(whatweb natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_wpscan(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
-    url = build_url(host, port, scheme)
+def run_wpscan(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
+    url = build_url(host, port, scheme, path)
     result = subprocess.run(
         ["timeout", "300", "wpscan", "--url", url, "--no-update", "--random-user-agent"],
         capture_output=True, text=True, timeout=310
@@ -375,7 +388,7 @@ def run_wpscan(host: str, port: Optional[int] = None, scheme: Optional[str] = No
     return result.stdout or f"(wpscan natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_sublist3r(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
+def run_sublist3r(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
     result = subprocess.run(
         ["timeout", "180", "sublist3r", "-d", host, "-t", "10"],
         capture_output=True, text=True, timeout=190
@@ -383,8 +396,8 @@ def run_sublist3r(host: str, port: Optional[int] = None, scheme: Optional[str] =
     return result.stdout or f"(sublist3r natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_wafw00f(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
-    url = build_url(host, port, scheme)
+def run_wafw00f(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
+    url = build_url(host, port, scheme, path)
     result = subprocess.run(
         ["timeout", "60", "wafw00f", url],
         capture_output=True, text=True, timeout=70
@@ -392,7 +405,7 @@ def run_wafw00f(host: str, port: Optional[int] = None, scheme: Optional[str] = N
     return result.stdout or f"(wafw00f natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_testssl(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
+def run_testssl(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
     target = f"{host}:{port}" if port else host
     result = subprocess.run(
         ["timeout", "300", "testssl.sh", "--fast", target],
@@ -401,30 +414,51 @@ def run_testssl(host: str, port: Optional[int] = None, scheme: Optional[str] = N
     return result.stdout or f"(testssl natija qaytarmadi: {result.stderr[:300]})"
 
 
-def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
-    from urllib.request import urlopen
+def _same_origin(url: str, base: str) -> bool:
+    """True if url points to the same host and port as base (allowed target only)."""
+    from urllib.parse import urlparse
+    try:
+        a, b = urlparse(url), urlparse(base)
+        if a.scheme not in ("http", "https"):
+            return False
+        a_port = a.port or (443 if a.scheme == "https" else 80)
+        b_port = b.port or (443 if b.scheme == "https" else 80)
+        return (a.hostname or "").lower() == (b.hostname or "").lower() and a_port == b_port
+    except Exception:
+        return False
+
+
+def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
     from urllib.parse import urljoin, urlencode, urlparse, parse_qs, urlunparse
 
-    base = build_url(host, port, scheme)
+    base = build_url(host, port, scheme, path)
     try:
-        html = urlopen(base, timeout=15).read().decode("utf-8", "ignore")
+        _, html = _fetch(base)
     except Exception as e:
         return f"(web parametr tekshiruvi xatosi: {e})"
 
     checks = set()  # (page_url, param_name)
 
-    # Havoladagi parametrlar — o'z sahifasida tekshiriladi
+    # Berilgan manzilning o'z parametrlari
+    for k in parse_qs(urlparse(base).query):
+        checks.add((base, k))
+
+    # Havoladagi parametrlar — o'z sahifasida tekshiriladi (faqat target origin)
     for m in re.finditer(r'href=["\']([^"\']*\?[^"\']+)["\']', html, flags=re.IGNORECASE):
         link = urljoin(base, m.group(1).replace("&amp;", "&"))
+        if not _same_origin(link, base):
+            continue
         for k in parse_qs(urlparse(link).query):
             checks.add((link, k))
 
-    # Formalar — action manzilida tekshiriladi
+    # Formalar — action manzilida tekshiriladi (faqat target origin)
     forms = re.findall(r'<form\b([^>]*)>(.*?)</form>', html, flags=re.IGNORECASE | re.DOTALL)
     if forms:
         for attrs, body in forms:
             am = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
             action = urljoin(base, am.group(1)) if am and am.group(1).strip() else base
+            if not _same_origin(action, base):
+                continue
             for im in re.finditer(r'<input[^>]*name=["\']([^"\']+)["\']', body, flags=re.IGNORECASE):
                 checks.add((action, im.group(1)))
     else:
@@ -439,10 +473,12 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
 
     findings = []
     for page_url, param in sorted(checks):
+        if not _same_origin(page_url, base):
+            continue
         marker = "xss7f3a"
         try:
             u = inject(page_url, param, f"<script>{marker}</script>")
-            body = urlopen(u, timeout=15).read().decode("utf-8", "ignore")
+            _, body = _fetch(u)
             if f"<script>{marker}</script>" in body:
                 findings.append(f"[XSS] '{param}' parametri HTMLni escape qilmaydi: {u}")
         except Exception:
@@ -451,7 +487,7 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
                              "../../../../../../../../etc/passwd", "/etc/passwd"):
             try:
                 u = inject(page_url, param, payload_path)
-                body = urlopen(u, timeout=15).read().decode("utf-8", "ignore")
+                _, body = _fetch(u)
                 if "root:x:0:0" in body:
                     findings.append(f"[LFI] '{param}' parametri fayl o'qiydi: {u}")
                     break
@@ -462,24 +498,42 @@ def run_web_param_check(host: str, port: Optional[int] = None, scheme: Optional[
 
 
 def _fetch(url: str, data: Optional[bytes] = None, timeout: int = 15) -> Tuple[int, str]:
-    """Fetch URL without certificate verification. Returns (status, body)."""
+    """Fetch URL without certificate verification. Returns (status, body).
+
+    Redirects to another host or port are not followed, so requests never
+    leave the target origin.
+    """
     import ssl
-    from urllib.request import urlopen, Request
+    from urllib.parse import urlparse as _up
+    from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler
     from urllib.error import HTTPError
+    p0 = _up(url)
+    host = (p0.hostname or "").lower()
+    port = p0.port or (443 if p0.scheme == "https" else 80)
+
+    class SameOriginRedirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            p = _up(newurl)
+            n_port = p.port or (443 if p.scheme == "https" else 80)
+            if (p.hostname or "").lower() != host or n_port != port:
+                return None
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
     ctx = ssl._create_unverified_context()
+    opener = build_opener(SameOriginRedirect(), HTTPSHandler(context=ctx))
     req = Request(url, data=data) if data is not None else url
     try:
-        with urlopen(req, timeout=timeout, context=ctx) as r:
+        with opener.open(req, timeout=timeout) as r:
             return r.status, r.read().decode("utf-8", "ignore")
     except HTTPError as e:
         return e.code, e.read().decode("utf-8", "ignore")
 
 
-def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
+def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
     """Test numeric query parameters for IDOR by changing values and comparing responses."""
     from urllib.parse import urljoin, urlparse, parse_qs, urlencode, urlunparse
 
-    base = build_url(host, port, scheme)
+    base = build_url(host, port, scheme, path)
     try:
         _, html = _fetch(base)
     except Exception as e:
@@ -488,7 +542,9 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
     candidates = set()
     links = re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE)
     for link in links:
-        full = urljoin(base, link.replace("&amp;", "&"))
+        full = urljoin(base, link.replace("&amp;", "&").strip())
+        if not _same_origin(full, base):
+            continue
         for k, vals in parse_qs(urlparse(full).query).items():
             if vals and vals[0].isdigit():
                 candidates.add((full, k))
@@ -517,6 +573,8 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
             if value == original:
                 continue
             url = with_value(page_url, param, value)
+            if not _same_origin(url, base):
+                continue
             try:
                 status, body = _fetch(url)
             except Exception:
@@ -537,19 +595,21 @@ def run_idor_check(host: str, port: Optional[int] = None, scheme: Optional[str] 
     return f"(IDOR topilmadi; tekshirilgan raqamli parametrlar: {tested})"
 
 
-def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None) -> str:
+def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optional[str] = None, path: str = "") -> str:
     """Find admin/login panels and try a small list of default credentials."""
     from urllib.parse import urljoin, urlparse, urlencode
 
-    base = build_url(host, port, scheme)
+    base = build_url(host, port, scheme, path)
     try:
         _, html = _fetch(base)
     except Exception as e:
         return f"(Admin panel tekshiruvi xatosi: {e})"
 
-    urls = set()
+    urls = {base}
     for link in re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE):
-        full = urljoin(base, link.replace("&amp;", "&"))
+        full = urljoin(base, link.replace("&amp;", "&").strip())
+        if not _same_origin(full, base):
+            continue
         urls.add(full)
     for path in ("/admin", "/admin/login", "/administrator", "/login", "/manager", "/panel", "/wp-admin"):
         urls.add(urljoin(base, path))
@@ -578,6 +638,9 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
         for attrs, fbody in forms:
             if not re.search(r'type=["\']?password', fbody, flags=re.IGNORECASE):
                 continue
+            am0 = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+            if am0 and am0.group(1).strip() and not _same_origin(urljoin(url, am0.group(1)), base):
+                continue
             panel = url
             if panel not in found_panels:
                 found_panels.add(panel)
@@ -589,6 +652,8 @@ def run_admin_panel_check(host: str, port: Optional[int] = None, scheme: Optiona
             pass_field = next((n for n in names if re.search(r"pass", n, re.I)), "password")
             am = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
             action = urljoin(panel, am.group(1)) if am and am.group(1).strip() else panel
+            if not _same_origin(action, base):
+                continue
             method = "GET" if re.search(r'method=["\']?get', attrs, re.I) else "POST"
 
             def attempt(u, pw):
@@ -735,7 +800,7 @@ def build_gemini_tools(registry: Dict[str, Dict[str, Any]]) -> List[Any]:
                 properties={
                     "target": types.Schema(
                         type=types.Type.STRING,
-                        description="Domain or IP to scan. May include port (host:port) or scheme (http(s)://host:port)."
+                        description="Domain or IP to scan. May include scheme, port and path with query (e.g. http://host:8080/shop/item.php?id=5)."
                     )
                 },
                 required=["target"],
@@ -756,7 +821,7 @@ def execute_tool(tool_name: str, args: Dict[str, Any], registry: Dict[str, Dict[
         audit_log({"operator": op, "tool": tool_name, "target": target, "status": "rejected", "reason": validation_error})
         return validation_error
 
-    host, port, scheme = parse_target(target)
+    host, port, scheme, path = parse_target(target)
 
     install_result = ensure_tool_installed(tool_name, tool)
     if not install_result["ok"]:
@@ -765,7 +830,7 @@ def execute_tool(tool_name: str, args: Dict[str, Any], registry: Dict[str, Dict[
 
     console.print(f"  -> [{tool_name}] {target} ustida ishga tushirilmoqda...", style="cyan")
     try:
-        output = tool["run"](host, port, scheme)
+        output = tool["run"](host, port, scheme, path)
     except subprocess.TimeoutExpired:
         output = f"(timeout: {tool_name} belgilangan vaqt ichida tugamadi)"
     except Exception as e:
